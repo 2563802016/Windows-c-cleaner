@@ -22,6 +22,22 @@ public partial class Scanner {
         if(Cleaner.InScope(path))rule.Files.Add(new Candidate{Path=path,Bytes=size,Stamp=stamp});
     }
     public readonly List<Entry> CacheAudit=new List<Entry>();
+    // Only explicit application log folders qualify for optional cleanup. A loose
+    // log or a folder outside the user data roots still requires manual review.
+    void IndexDiagnostics(Entry row){
+        if(!IsUserData(row.Path) || Sensitive(row.Path) || Rules.ContainsKey(row.Path) ||
+           CI.Equals(ParentOf(row.Path),BaseOf(row.Path)) || !Cleaner.ManualDir(row.Path))return;
+        var rule=new Rule{Root=row.Path,Owner=row.Name,Name=row.Name+" · "+DiagnosticType,
+            Kind=DiagnosticType,Style=3,Auto=false,Days=0,Pattern=LogSuffix,Why=DiagnosticNote,
+            DiagnosticPaths=new HashSet<string>(CI)};
+        foreach(var f in row.Evidence){
+            if(Sensitive(f.Parent) || !Cleaner.ManualDir(f.Parent) || (f.Flags&FileAttributes.Hidden)!=0)continue;
+            string path=f.Full;
+            rule.DiagnosticPaths.Add(path);
+            TrackCandidate(rule,path,f.Size,new DateTime(f.Stamp,DateTimeKind.Utc).ToFileTimeUtc(),f.Flags);
+        }
+        if(rule.Files.Count>0)Rules.Add(row.Path,rule);
+    }
     static readonly Regex Bucket=new Regex(@"^(?:cache(?:s|2|_data)?|(?:html|cef|level|web|media|blob|image|file|disk|shader|asset|net|resource|app|video|audio|thumbnail)[ _-]?cache(?:[_.-](?:old|[0-9]+))?|code cache|gpuCache|shadercache|dxcache|glcache|grshadercache|dawncache|graphitedawncache|vkcache|localcache|cacheddata|cachestorage|httpcache|webcache(?:_\d+)?|temp|tempstate|tmp|logs?|crash(?:es|pad|dumps)|dumps|squirreltemp|updates?|updatepackages|updater|downloadcache|crx_cache|component_crx_cache|_cacache|[^\s\\]+[-_]updater)$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     // Display evidence independently of permission to delete. Collapse nested directories only in the summary.
     // Remember the identity and locations before the uninstaller removes its registration.
@@ -48,8 +64,7 @@ public partial class Scanner {
             .OrderByDescending(e=>e.Size).ToList();
     }
     public List<Entry> CleanupFor(IEnumerable<Entry> matches) {
-        var roots=matches.Where(e=>e.Evidence==null).Select(e=>e.Path).ToArray();
-        return Pages[0].Where(e=>e.CanClean && roots.Any(p=>Under(e.Path,p))).ToList();
+        return matches.SelectMany(e=>e.Parts).Where(e=>e.CanClean).Distinct().ToList();
     }
 }
 }

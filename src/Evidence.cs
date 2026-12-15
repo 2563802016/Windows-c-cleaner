@@ -15,8 +15,17 @@ public partial class Scanner {
     readonly List<Entry> loose=new List<Entry>();
     public readonly List<Entry> Obstacles=new List<Entry>();
     static readonly Regex VersionName=new Regex(@"^(?:app[-_ ]?|v)?(\d+(?:\.\d+){1,3})$",RegexOptions.IgnoreCase);
-    static readonly Regex CacheName=new Regex(@"(?:cache(?:s|d|data|files|store|storage)?(?:$|[ ._-]|\d)|缓存|^临时文件$|^日志$|^\.?tmp$|[._-](?:tmp|temp|logs?|dumps?)$)",RegexOptions.IgnoreCase);
-    static readonly Regex LooseName=new Regex(@"\.(cache|tmp|temp|dmp|mdmp|hdmp|log(?:[.-]\d+)?|crdownload|part|partial)$",RegexOptions.IgnoreCase);
+    static readonly Regex CacheName=new Regex(@"(?:cache(?:s|d|data|files|store|storage|dir|folder)?(?:$|[ ._-]|\d)|缓存|^临时文件$|^\.?tmp$|[._-](?:tmp|temp|dumps?)$)",RegexOptions.IgnoreCase);
+    static readonly Regex LooseName=new Regex(@"\.(cache|tmp|temp|dmp|mdmp|hdmp|crdownload|part|partial)$",RegexOptions.IgnoreCase);
+    static readonly Regex LogFolder=new Regex(@"(?:^|[ ._-])(?:x?logs?|log[ _-]?files?|日志|运行日志|诊断日志)(?:[._-]\d+)*$|^(?:app|client|debug|error|trace|crash|diagnostic|runtime|sdk|user|web|network)logs?$|(?-i:[a-z\d]Logs?)$",RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    const string DiagnosticType="诊断日志";
+    const string DiagnosticNote="仅匹配诊断日志文件。请先关闭软件，排查故障时建议保留。";
+    const string LogSuffix=@"\.(?:xlog|log)(?:[._-]\d+)*(?:\.(?:old|bak|gz|bz2|xz|zst|txt))?$";
+    static readonly Regex LogName=new Regex(LogSuffix,RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    static readonly Regex DatabasePath=new Regex(@"(?:^|\\)(?:[^\\]*(?:leveldb|rocksdb)|indexeddb|session storage|local storage|databases?|db|db_storage|wal|journal|transactions?)(?:\\|$)",RegexOptions.IgnoreCase);
+    static readonly Regex DatabaseName=new Regex(@"^(?:\d{6}|(?:ib_)?logfile\d*|(?:.*[._-])?(?:db|sqlite\d*|ldb|wal|journal|binlog|transaction))\.log(?:$|[._-])",RegexOptions.IgnoreCase);
+    static readonly Regex PrivateLog=new Regex(@"(?:^|\\)(?:chats?|chat[ _-]?(?:logs?|history)|messages?|msg|attachments?|filestorage|file[ _-]?recv|history|backups?|sessions?|login|credentials|wallet|vault|saved games|savegames?|saves?|存档|聊天记录|聊天日志)(?:\\|$)",RegexOptions.IgnoreCase);
+    readonly HashSet<string> databases=new HashSet<string>(CI);
     static readonly Regex HashName=new Regex(@"^[a-f0-9]{16,64}(?:\.\w{1,5})?$",RegexOptions.IgnoreCase);
     static readonly Regex ExeSkip=new Regex(@"^(?:unins|uninst|setup|install|update|crash|helper)",RegexOptions.IgnoreCase);
     static bool Anchor(string p) {
@@ -45,8 +54,10 @@ public partial class Scanner {
         var binaries=new Dictionary<string,List<string>>(CI);
         foreach(var f in Files){
             cancel.ThrowIfCancellationRequested();
-            if(f.SystemArea || f.Size==0)continue;
             string name=f.Name,dir=f.Parent;
+            if(name.StartsWith("MANIFEST-",StringComparison.OrdinalIgnoreCase) || name.EndsWith(".ldb",StringComparison.OrdinalIgnoreCase) ||
+               name.EndsWith(".sst",StringComparison.OrdinalIgnoreCase) || CI.Equals(name,"CURRENT"))databases.Add(dir);
+            if(f.SystemArea || f.Size==0)continue;
             bool exe=name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase);
             if(exe || name.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)){
                 // Compare binaries at the same relative location across sibling versions.
@@ -110,24 +121,45 @@ public partial class Scanner {
     }
 
     static string LooseType(string name) {
+        if(LogName.IsMatch(name))return DiagnosticType;
         var m=LooseName.Match(name);
         if(!m.Success)return null;
         string ext=m.Groups[1].Value.ToLowerInvariant();
         if(ext=="cache")return "应用缓存";
         if(ext=="tmp"||ext=="temp")return "临时文件";
-        if(ext.StartsWith("log")||ext.EndsWith("dmp"))return "日志与转储";
+        if(ext.EndsWith("dmp"))return "崩溃转储";
         return "未完成下载";
     }
-    void FindLooseFiles(HashSet<string> roots){
+    bool DatabaseLog(IndexedFile file){
+        return databases.Contains(file.Parent) || DatabasePath.IsMatch(file.Parent) || DatabaseName.IsMatch(file.Name);
+    }
+    bool ProtectedLog(IndexedFile file){
+        return DatabaseLog(file) || PrivateLog.IsMatch(file.Parent) || IsPrivateTemp(file.Name);
+    }
+    void FindLooseFiles(Dictionary<string,Entry> coverage){
         var byDir=new Dictionary<string,Entry>(CI);
-        var contained=new Dictionary<string,bool>(CI);
+        var separated=new HashSet<IndexedFile>();
         foreach(var file in Files){
             cancel.ThrowIfCancellationRequested();
             if(file.SystemArea || file.Size<=0)continue;
             string dir=file.Parent;
+            Entry parent;
+            if(coverage.TryGetValue(dir,out parent)){
+                if(parent.Type==DiagnosticType){
+                    if(!LogName.IsMatch(file.Name) || ProtectedLog(file))continue;
+                    parent.Size+=file.Size;
+                    parent.Evidence.Add(file);
+                    continue;
+                }
+                if(parent.IsProtected || UserTemps.Contains(parent.Path) || !LogName.IsMatch(file.Name))continue;
+                // Logs beside cache blocks are distinct manual matches. Never offer them twice.
+                parent.Size-=file.Size;
+                if(parent.Evidence==null)parent.Evidence=new List<IndexedFile>();
+                separated.Add(file);
+            }
             string kind=LooseType(file.Name), note=null;
             string signal;
-            if(signals.TryGetValue(dir,out signal) && !older.Contains(dir)){
+            if(kind!=DiagnosticType && signals.TryGetValue(dir,out signal) && !older.Contains(dir)){
                 if(uncertain.Contains(dir)){
                     if(HashName.IsMatch(file.Name)) {kind="待核对数据";note=signal;}
                 }else if(CI.Equals(file.Name,"index")||CI.Equals(file.Name,"index.dat")||CI.Equals(file.Name,"index.db")||
@@ -137,27 +169,25 @@ public partial class Scanner {
             }
             if(kind==null)continue;
             // A database journal can contain uncommitted records, even with a .log extension.
-            if(file.Name.EndsWith(".log",StringComparison.OrdinalIgnoreCase) &&
-               Regex.IsMatch(dir,@"(?:^|\\)(?:[^\\]*leveldb|indexeddb|session storage|local storage)(?:\\|$)",RegexOptions.IgnoreCase)){
+            if(kind==DiagnosticType && DatabaseLog(file)){
                 kind="数据库日志";
                 note="可能含未写入数据库的记录，删除可能导致数据丢失。";
             }
-            bool covered;
-            if(!contained.TryGetValue(dir,out covered)){
-                for(string p=dir;p!=null;p=ParentOf(p))if(roots.Contains(p)){covered=true;break;}
-                contained[dir]=covered;
-            }
-            if(covered)continue;
             string key=dir+"|"+kind;
             Entry row;
             if(!byDir.TryGetValue(key,out row)){
-                string label=AppLabel(dir+@"\_");
+                string label=parent==null?AppLabel(dir+@"\_"):parent.OwnerLabel;
                 row=new Entry(label,dir,0,kind,note??"只统计匹配文件后缀的项目。可能仍在使用，保留目录中的其他内容。",6){
                     AuditOnly=true, Evidence=new List<IndexedFile>()};
                 byDir.Add(key,row);
             }
             row.Size+=file.Size;
             row.Evidence.Add(file);
+        }
+        foreach(var file in Files){
+            Entry parent;
+            if(!file.SystemArea && coverage.TryGetValue(file.Parent,out parent) && parent.Evidence!=null &&
+               parent.Type!=DiagnosticType && !separated.Contains(file))parent.Evidence.Add(file);
         }
         loose.AddRange(byDir.Values);
         foreach(var f in loose.SelectMany(e=>e.Evidence).OrderByDescending(f=>f.Stamp).Take(160))
@@ -198,7 +228,12 @@ public partial class Scanner {
             List<string> stems;
             if(appAliases.TryGetValue(p,out stems)) {extra=string.Join(" ",stems);break;}
         }
-        return row.Type+" "+extra+" "+(row.Evidence==null?"":string.Join(" ",row.Evidence.Select(f=>f.Name)));
+        string owner=row.OwnerLabel??row.Name;
+        var names=DisplayAliases.Where(p=>CI.Equals(p.Value,owner)).Select(p=>p.Key).Concat(new[]{owner});
+        string category=row.Type==DiagnosticType?"日志":row.Type=="应用缓存"?"缓存":row.Type;
+        string labels=string.Join(" ",names.Select(n=>n+" "+n+category));
+        bool includeFiles=row.Evidence!=null && (row.Type==DiagnosticType || loose.Contains(row));
+        return row.Type+" "+labels+" "+extra+" "+(includeFiles?string.Join(" ",row.Evidence.Select(f=>f.Name)):"");
     }
 }
 }

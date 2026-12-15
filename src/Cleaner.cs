@@ -71,6 +71,11 @@ public static partial class Cleaner {
         if(valid != rule && (!scan.Recent.TryGetValue(rule.Root,out valid) || valid!=rule)) {
             return false;
         }
+        if(rule.TempFiles!=null){
+            IndexedFile indexed;
+            if(!rule.TempFiles.TryGetValue(file.Path,out indexed) || !TempFile(indexed,indexed.Flags))return false;
+            return RemoveVerified(file,rule,indexed,out reason);
+        }
         if(!InScope(file.Path))return false;
         return RemoveVerified(file,rule,null,out reason);
     }
@@ -100,11 +105,12 @@ public static partial class Cleaner {
                 long time = ((long)info.WriteHigh << 32) | info.WriteLow;
                 if(bytes!=file.Bytes || time!=file.Stamp){reason="扫描后文件已变化";return false;}
                 if(manual!=null){
-                    if(!ManualFile(manual.Name,(FileAttributes)info.Attributes) ||
+                    if((!ManualFile(manual.Name,(FileAttributes)info.Attributes) && !TempFile(manual,(FileAttributes)info.Attributes)) ||
                         created!=new DateTime(manual.Created,DateTimeKind.Utc).ToFileTimeUtc()){
                         reason="文件属性或创建时间变化";return false;
                     }
-                }else if(rule==null || !rule.Match(file.Path,bytes,time,(FileAttributes)info.Attributes))return false;
+                }
+                if(rule==null ? manual==null : !rule.Match(file.Path,bytes,time,(FileAttributes)info.Attributes))return false;
                 int delete = 1;
                 if(SetFileInformationByHandle(h,4,ref delete,4))return true;
                 reason="删除失败 "+Marshal.GetLastWin32Error();

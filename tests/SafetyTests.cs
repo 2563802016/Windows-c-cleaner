@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using CleanC;
@@ -13,11 +14,123 @@ class SafetyTests {
         Console.WriteLine("PASS  " + test);
     }
 
+    static void CheckDiagnostics() {
+        string id=Guid.NewGuid().ToString("N").Substring(0,10);
+        string vendor="Vendor"+id, first="Client"+id, second="聊天"+id;
+        string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),vendor);
+        var index=new Scanner();
+        index.RememberOwner(first,"匿名客户端");
+        if(Directory.Exists(root) || !root.StartsWith(Scanner.Root,StringComparison.OrdinalIgnoreCase))throw new Exception("Invalid test folder");
+        var created=new System.Collections.Generic.List<string>();
+        try {
+        Action<string,int> add=(rel,bytes)=>{
+            string path=Path.Combine(root,rel), dir=Path.GetDirectoryName(path);
+            Directory.CreateDirectory(dir);
+            File.WriteAllBytes(path,new byte[bytes]);
+            created.Add(path);
+            index.Files.Add(new IndexedFile(dir,new FileInfo(path),false));
+            for(string p=dir;Scanner.Under(p,root);p=Scanner.ParentOf(p)){
+                long total; index.Dirs.TryGetValue(p,out total); index.Dirs[p]=total+bytes;
+            }
+        };
+        add(first+@"\profile\Cache\entry.bin",3);
+        add(first+@"\profile\Cache\mixed.log",2);
+        add(first+@"\profile\Cache\Logs\2026\worker.log.2.gz",5);
+        add(first+@"\profile\Cache\Logs\settings.ini",17);
+        add(first+@"\profile\Cache\Logs\chat.db",19);
+        add(first+@"\profile\Cache\Logs\messages\one.log",23);
+        add(first+@"\profile\Cache\Logs\leveldb\000129.log",29);
+        add(first+@"\profile\Cache\Logs\engine\MANIFEST-000001",31);
+        add(first+@"\profile\Cache\Logs\engine\pending.log",37);
+        add(second+@"\account\client_logs\main.XLOG",7);
+        add(second+@"\account\client_logs\renderer.log.2026-02-01",11);
+        add(second+@"\account\client_logs\current.mmap",41);
+        add(second+@"\account\client_logs\000123.log",43);
+        add(second+@"\account\client_logs\report.docx.log",47);
+        add(second+@"\account\login\credentials.ini",53);
+        add(second+@"\account\catalog\profile.db",59);
+        add(second+@"\account\misc\trace.xlog",13);
+        add(second+@"\account\IndexedDB\000122.log.1",61);
+        index.IndexCaches();
+        foreach(var rule in index.Rules.Values)index.Pages[0].Add(rule.Row());
+        index.BuildGroups();index.IndexManual();
+        Check(index.Rules.Count==2 && index.Rules.Values.All(x=>!x.Auto && x.Kind=="诊断日志"),"two unrelated dynamic names, explicit log folders optional only");
+        var paths=index.Optional;
+        Check(paths.Count==5 && paths.All(e=>e.Selection==false),"no config, message, database or login rows selected");
+        Check(paths.Single(e=>e.Matches("匿名客户端日志") && e.Selectable).Parts.Single().Size==5,"nested rotated logs separated from cache");
+        Check(paths.Single(e=>e.Matches("mixed.log")).ManualBytes==2,"log alongside cache data counted once");
+        Check(paths.Single(e=>e.Matches("匿名客户端缓存")).ManualBytes==3,"parent cache excludes all nested log-folder files");
+        var other=paths.Single(e=>e.Matches(second+" 日志") && e.Selectable);
+        Check(other.OwnerLabel==second && other.Size==18 && index.ManualList(other).Sum(f=>f.Size)==18,"unregistered sibling has its own identity, only exact files offered");
+        Check(paths.Single(e=>e.Matches("trace.xlog")).ManualBytes==13,"loose log under arbitrary path requires confirmation");
+        Check(index.AppLocations.Single(e=>e.Type=="数据库日志").Locked,"database journal read-only");
+        var r=other.Parts.Single().Rule;
+        Check(!r.Match(r.Root+@"\new.log",1,DateTime.UtcNow.AddDays(-1).ToFileTimeUtc(),FileAttributes.Normal),"new log absent from scan cannot pass");
+        Check(r.Files.All(f=>r.Match(f.Path,f.Bytes,f.Stamp,FileAttributes.Normal)) &&
+            !r.Match(r.Root+@"\current.mmap",41,DateTime.UtcNow.ToFileTimeUtc(),FileAttributes.Normal),"only indexed diagnostic files pass revalidation");
+        } finally {
+            foreach(var path in created)File.Delete(path);
+            foreach(var dir in index.Dirs.Keys.OrderByDescending(x=>x.Length))Directory.Delete(dir);
+        }
+    }
+
+    static void CheckTempContents(string dir){
+        string folder=Path.Combine(dir,"CleanC-Fixture-"+Guid.NewGuid().ToString("N"));
+        var index=new Scanner();
+        index.Configure();
+        string[] names={"fresh.exe","module.dll","chunk.0000000001","noextension","new.log","recent.tmp","busy.bin","new.db","changed.bin"};
+        Directory.CreateDirectory(folder);
+        try{
+            foreach(var name in names){
+                string path=Path.Combine(folder,name);
+                File.WriteAllText(path,"fixture");
+                index.Files.Add(new IndexedFile(folder,new FileInfo(path),false));
+            }
+            index.IndexTempFiles();
+            Rule rest=index.Recent[dir];
+            Check(!rest.Auto && rest.Files.Count==names.Length,"full Temp snapshot includes recent files of every type");
+            Check(!rest.Match(Path.Combine(folder,"not-scanned.exe"),7,DateTime.UtcNow.ToFileTimeUtc(),FileAttributes.Normal),"new files not in Temp snapshot rejected");
+            foreach(var file in rest.Files){
+                bool busy=file.Path.EndsWith("busy.bin"), changed=file.Path.EndsWith("changed.bin");
+                if(changed)File.AppendAllText(file.Path,"changed");
+                using(var held=busy?File.Open(file.Path,FileMode.Open,FileAccess.Read,FileShare.None):null){
+                    bool removed=Cleaner.Remove(index,rest,file);
+                    Check(removed==(!busy && !changed) && removed!=File.Exists(file.Path),"Temp check "+Path.GetFileName(file.Path));
+                }
+            }
+        } finally {
+            foreach(string name in names)File.Delete(Path.Combine(folder,name));
+            Directory.Delete(folder);
+        }
+    }
+
+    static void CheckLogRemoval(string dir){
+        // Use the test scratch directory for the actual handle check. AppData
+        // writes may be redirected by the package hosting the test process.
+        string folder=Path.Combine(dir,"CleanC-LogTest-"+Guid.NewGuid().ToString("N"));
+        string logs=Path.Combine(folder,"Logs"), path=Path.Combine(logs,"client.xlog");
+        Directory.CreateDirectory(logs);
+        try{
+            File.WriteAllText(path,"fixture");
+            var scan=new Scanner();
+            scan.Dirs[logs]=7;
+            scan.Files.Add(new IndexedFile(logs,new FileInfo(path),false));
+            scan.IndexCaches();
+            Rule rule=scan.Rules[logs];
+            Check(Cleaner.Remove(scan,rule,rule.Files.Single()) && !File.Exists(path),"verified removal of generated diagnostic log");
+        } finally {
+            File.Delete(path);Directory.Delete(logs);Directory.Delete(folder);
+        }
+    }
+
     static void Main() {
+        CheckDiagnostics();
         var s = new Scanner();
         s.Configure();
         string dir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + @"\Temp";
         var rule = s.Rules[dir];
+        CheckTempContents(dir);
+        CheckLogRemoval(dir);
 
         foreach (string path in new[] {
             @"C:\Windows\Temp\file.tmp",

@@ -6,24 +6,69 @@
         WindowStyle="SingleBorderWindow"
         Background="#FFFFFF"
         FontFamily="Microsoft YaHei UI" FontSize="13" Foreground="#1D1D1F"
-        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType">
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="vis"/>
 
     <DataTemplate x:Key="ManualFileTemplate">
-      <Grid Margin="6,6" ToolTip="{Binding Full}">
+      <Grid Margin="4,5" ToolTip="{Binding Full}">
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="30"/><ColumnDefinition Width="*"/><ColumnDefinition Width="92"/>
+          <ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="92"/>
         </Grid.ColumnDefinitions>
         <CheckBox Focusable="False" IsHitTestVisible="False" VerticalAlignment="Center"
-          IsChecked="{Binding IsSelected,RelativeSource={RelativeSource AncestorType=ListBoxItem},Mode=OneWay}"/>
-        <StackPanel Grid.Column="1">
-          <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-          <TextBlock Text="{Binding Full}" TextTrimming="CharacterEllipsis" Foreground="#686871" FontSize="11" Margin="0,3,0,0"/>
+                  IsChecked="{Binding IsSelected,RelativeSource={RelativeSource AncestorType=ListBoxItem},Mode=OneWay}"/>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" Foreground="#1D1D1F" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="{Binding Full}" TextTrimming="CharacterEllipsis" Foreground="#86868B" FontSize="11" Margin="0,2,0,0"/>
         </StackPanel>
-        <TextBlock Grid.Column="2" Text="{Binding DisplaySize}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+        <TextBlock Grid.Column="2" Text="{Binding DisplaySize}" HorizontalAlignment="Right" VerticalAlignment="Center" FontFamily="Segoe UI" FontWeight="SemiBold" Foreground="#1D1D1F" FontSize="12.5"/>
       </Grid>
     </DataTemplate>
+
+    <!-- Clean Apple ListBoxItem (No Windows blue highlight, No dotted focus rect) -->
+    <Style x:Key="CleanListItem" TargetType="ListBoxItem">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="b" Background="Transparent" CornerRadius="7" Margin="2,1">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="b" Property="Background" Value="#F5F5F7"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="b" Property="Background" Value="#EAF8F0"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="ReadOnlySheetItem" TargetType="ListBoxItem">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="b" Background="Transparent" CornerRadius="6" Margin="2,0">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="b" Property="Background" Value="#F8F9FA"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- macOS Overlay ScrollBar -->
     <Style TargetType="ScrollBar">
       <Setter Property="Width" Value="7"/>
@@ -60,6 +105,7 @@
 
     <!-- macOS Push Button (Secondary) -->
     <Style TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Background" Value="#FFFFFF"/>
       <Setter Property="Foreground" Value="#1D1D1F"/>
       <Setter Property="BorderBrush" Value="#D8D8DC"/>
@@ -80,10 +126,11 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="box" Property="Background" Value="#F5F5F7"/>
+                <Setter TargetName="box" Property="Background" Value="#F3F4F6"/>
+                <Setter TargetName="box" Property="BorderBrush" Value="#C7C7CC"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="box" Property="Background" Value="#EBEBF0"/>
+                <Setter TargetName="box" Property="Background" Value="#E5E7EB"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="box" Property="Opacity" Value="0.4"/>
@@ -96,6 +143,7 @@
 
     <!-- macOS Accent Push Button (Emerald Green) -->
     <Style x:Key="PrimaryBtn" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Foreground" Value="#FFFFFF"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="FontSize" Value="12.5"/>
@@ -129,8 +177,137 @@
       </Setter>
     </Style>
 
-    <!-- macOS Ghost / Table Header Sort Button -->
+    <!-- macOS Destructive Red CTA Button -->
+    <Style x:Key="DangerBtn" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Foreground" Value="#FFFFFF"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="16,6.5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="box" CornerRadius="7" Padding="{TemplateBinding Padding}">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                  <GradientStop Color="#FF453A" Offset="0"/>
+                  <GradientStop Color="#E02E24" Offset="1"/>
+                </LinearGradientBrush>
+              </Border.Background>
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="box" Property="Background" Value="#C81E1E"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="box" Property="Background" Value="#991B1B"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="box" Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Soft Emerald Pill Button -->
+    <Style x:Key="SoftGreenBtn" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Foreground" Value="#047857"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="11,4.5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="box" Background="#E8F8F0" BorderBrush="#BEEAD3" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="box" Property="Background" Value="#D2F2E2"/>
+                <Setter TargetName="box" Property="BorderBrush" Value="#99DFBC"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="box" Property="Background" Value="#B9E9D1"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="box" Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Soft Amber Pill Button -->
+    <Style x:Key="SoftAmberBtn" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Foreground" Value="#9A4A06"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="10,4.5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="box" Background="#FFF6E5" BorderBrush="#F2D7A8" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="box" Property="Background" Value="#FDEBC8"/>
+                <Setter TargetName="box" Property="BorderBrush" Value="#E7C282"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="box" Property="Background" Value="#F9DBA1"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="box" Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Compact Neutral Mini Pill Button -->
+    <Style x:Key="MiniBtn" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Foreground" Value="#3A3A3C"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="9,4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="box" Background="#FFFFFF" BorderBrush="#DFDFE4" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="box" Property="Background" Value="#F2F2F7"/>
+                <Setter TargetName="box" Property="BorderBrush" Value="#C7C7CC"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="box" Property="Background" Value="#E5E5EA"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="box" Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Ghost / Table Header Sort Button -->
     <Style x:Key="GhostBtn" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Foreground" Value="#6E6E73"/>
       <Setter Property="BorderThickness" Value="0"/>
@@ -158,6 +335,7 @@
 
     <!-- macOS Segmented Item Button -->
     <Style x:Key="SegBtn" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Foreground" Value="#6E6E73"/>
       <Setter Property="BorderThickness" Value="0"/>
@@ -182,6 +360,7 @@
 
     <!-- macOS Finder/Settings Sidebar Item -->
     <Style x:Key="NavBtn" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Foreground" Value="#1D1D1F"/>
       <Setter Property="BorderThickness" Value="0"/>
@@ -215,6 +394,7 @@
 
     <!-- macOS Rounded CheckBox -->
     <Style TargetType="CheckBox">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template">
         <Setter.Value>
@@ -229,6 +409,7 @@
               <Trigger Property="IsChecked" Value="{x:Null}">
                 <Setter TargetName="tick" Property="Visibility" Value="Visible"/>
                 <Setter TargetName="tick" Property="Data" Value="M3.5,8 H12"/>
+                <Setter TargetName="check" Property="BorderBrush" Value="#059669"/>
                 <Setter TargetName="check" Property="Background" Value="#059669"/>
               </Trigger>
               <Trigger Property="IsChecked" Value="True">
@@ -243,7 +424,7 @@
     </Style>
   </Window.Resources>
 
-  <!-- Outer Root Container (adjusted margin when Maximized in code-behind) -->
+  <!-- Outer Root Container -->
   <Grid Name="RootGrid" Background="#FFFFFF">
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="216"/>
@@ -253,9 +434,8 @@
     <!-- LEFT MACOS SIDEBAR (#F5F5F7) -->
     <Border Grid.Column="0" Background="#F5F5F7" BorderBrush="#E5E5EA" BorderThickness="0,0,1,0">
       <DockPanel>
-        <!-- Traffic Lights + App Identity (Top 54px draggable zone) -->
+        <!-- Traffic Lights + App Identity -->
         <StackPanel DockPanel.Dock="Top" Margin="16,16,16,14">
-          <!-- macOS Traffic Lights -->
           <StackPanel Name="TrafficLights" Orientation="Horizontal" Margin="0,0,0,18">
             <Button Name="BtnClose" Width="12" Height="12" Padding="0" Margin="0,0,8,0" BorderThickness="0" Background="Transparent" ToolTip="关闭">
               <Button.Template>
@@ -298,7 +478,6 @@
             </Button>
           </StackPanel>
 
-          <!-- Compact App Identity -->
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <Image Name="BrandImg" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
             <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
@@ -333,7 +512,7 @@
       <Grid.RowDefinitions>
         <RowDefinition Height="54"/>
         <RowDefinition Height="Auto"/>
-        <RowDefinition Height="30"/>
+        <RowDefinition Height="Auto"/>
         <RowDefinition Height="*"/>
         <RowDefinition Height="54"/>
       </Grid.RowDefinitions>
@@ -343,14 +522,13 @@
         <DockPanel VerticalAlignment="Center">
           <!-- Right Toolbar Controls -->
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-            <!-- Apple Capsule Search Field -->
-            <Border Name="SearchBoxWrap" Width="188" VerticalAlignment="Center" Padding="10,5" CornerRadius="14" Background="#EFEFF4" Margin="0,0,10,0">
+            <Border Name="SearchBoxWrap" Width="184" VerticalAlignment="Center" Padding="10,5" CornerRadius="14" Background="#EFEFF4" Margin="0,0,10,0">
               <DockPanel>
                 <Path Name="SearchIcon" Width="12" Height="12" Stretch="Uniform" Stroke="#8E8E93" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" Margin="0,0,7,0"/>
                 <Button DockPanel.Dock="Right" Name="ClearSearch" Content="×" Padding="3,0" FontSize="13" Background="Transparent" BorderThickness="0" Foreground="#8E8E93" Visibility="Collapsed" ToolTip="清空"/>
                 <Grid>
                   <TextBlock Name="Placeholder" Foreground="#8E8E93" Text="搜索" FontSize="12" VerticalAlignment="Center"/>
-                  <TextBox Name="Search" BorderThickness="0" Background="Transparent" Padding="0" Foreground="#1D1D1F" FontSize="12" VerticalContentAlignment="Center"/>
+                  <TextBox Name="Search" BorderThickness="0" Background="Transparent" Padding="0" Foreground="#1D1D1F" FontSize="12" VerticalContentAlignment="Center" FocusVisualStyle="{x:Null}"/>
                 </Grid>
               </DockPanel>
             </Border>
@@ -370,7 +548,7 @@
             </Button>
           </StackPanel>
 
-          <!-- Left & Center Toolbar: Back + Title + Segmented Control -->
+          <!-- Left & Center Toolbar -->
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <Button Name="Up" Padding="9,5" Margin="0,0,10,0" Visibility="Collapsed">
               <StackPanel Orientation="Horizontal">
@@ -378,15 +556,19 @@
                 <TextBlock Text="上一级" FontSize="12" VerticalAlignment="Center"/>
               </StackPanel>
             </Button>
-            <TextBlock Name="Heading" FontSize="15.5" FontWeight="Bold" Foreground="#1D1D1F" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="320"/>
-            <TextBlock Name="CountText" FontSize="12" Foreground="#86868B" Margin="8,1,16,0" VerticalAlignment="Center" Text="0 项"/>
+            <TextBlock Name="Heading" FontSize="15.5" FontWeight="Bold" Foreground="#1D1D1F" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="300"/>
+            <TextBlock Name="CountText" FontSize="12" Foreground="#86868B" Margin="8,1,14,0" VerticalAlignment="Center" Text="0 项"/>
 
-            <StackPanel Name="AppTools" Orientation="Horizontal" Visibility="Collapsed">
-              <Button Name="Programs" Content="软件" Margin="0,0,5,0"/>
-              <Button Name="Leftovers" Content="残留排查" Margin="0,0,5,0"/>
-              <Button Name="After" Content="卸载复查" Visibility="Collapsed"/>
-            </StackPanel>
-            <!-- Apple Segmented Control Track -->
+            <!-- Apple Segmented Control: 已装软件 -->
+            <Border Name="AppToolsWrap" Background="#EFEFF4" CornerRadius="8" Padding="2.5" VerticalAlignment="Center" Visibility="Collapsed">
+              <StackPanel Name="AppTools" Orientation="Horizontal">
+                <Button Name="Programs" Content="软件" Style="{StaticResource SegBtn}"/>
+                <Button Name="Leftovers" Content="残留排查" Style="{StaticResource SegBtn}"/>
+                <Button Name="After" Content="卸载复查" Style="{StaticResource SegBtn}" Visibility="Collapsed"/>
+              </StackPanel>
+            </Border>
+
+            <!-- Apple Segmented Control: 垃圾清理 -->
             <Border Name="SegWrap" Background="#EFEFF4" CornerRadius="8" Padding="2.5" VerticalAlignment="Center">
               <StackPanel Name="FilterChips" Orientation="Horizontal"/>
             </Border>
@@ -407,7 +589,6 @@
             <TextBlock Name="Free" HorizontalAlignment="Right" FontSize="13" FontWeight="SemiBold" Foreground="#059669" VerticalAlignment="Center"/>
           </DockPanel>
 
-          <!-- macOS Storage Multi-Segment Gauge -->
           <Grid Height="10" Margin="0,0,0,9">
             <Border Background="#E5E5EA" CornerRadius="5"/>
             <Grid Name="Track" ClipToBounds="True">
@@ -420,7 +601,6 @@
             </Grid>
           </Grid>
 
-          <!-- Storage Legend + Inline KPI Metrics -->
           <DockPanel>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <Ellipse Width="7" Height="7" Fill="#059669" Margin="0,0,6,0" VerticalAlignment="Center"/>
@@ -437,7 +617,7 @@
       </Border>
 
       <!-- APPLE TABLE COLUMN HEADER -->
-      <Grid Name="TableHeader" Grid.Row="2" Background="#FFFFFF" Margin="20,0">
+      <Grid Name="TableHeader" Grid.Row="2" Background="#FFFFFF" Margin="20,0" Height="32">
         <Border BorderBrush="#E5E5EA" BorderThickness="0,0,0,1"/>
         <Grid Margin="4,0">
           <Grid.ColumnDefinitions>
@@ -447,169 +627,226 @@
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="116"/>
             <ColumnDefinition Width="136"/>
-            <ColumnDefinition Width="102"/>
+            <ColumnDefinition Width="104"/>
           </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column="3" Text="名称" FontSize="11.5" FontWeight="SemiBold" Foreground="#86868B" VerticalAlignment="Center"/>
+          <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock Text="名称" FontSize="11.5" FontWeight="SemiBold" Foreground="#86868B" VerticalAlignment="Center"/>
+            <Button Name="ToggleTree" Content="全部展开" Style="{StaticResource SoftGreenBtn}" Padding="8,2.5" Margin="8,0,0,0" FontSize="11"/>
+          </StackPanel>
           <TextBlock Grid.Column="4" Name="TypeHead" Text="类型" FontSize="11.5" FontWeight="SemiBold" Foreground="#86868B" VerticalAlignment="Center"/>
           <Button Grid.Column="5" Name="Sort" Style="{StaticResource GhostBtn}" HorizontalAlignment="Right" Content="大小  ↓" FontWeight="SemiBold" Margin="0,0,14,0"/>
-          <TextBlock Grid.Column="6" Name="AdviceHead" Text="建议" FontSize="11.5" FontWeight="SemiBold" Foreground="#86868B" VerticalAlignment="Center" Margin="10,0,0,0"/>
+          <TextBlock Grid.Column="6" Name="AdviceHead" Text="建议 / 操作" FontSize="11.5" FontWeight="SemiBold" Foreground="#86868B" VerticalAlignment="Center" Margin="10,0,0,0"/>
         </Grid>
       </Grid>
 
+      <!-- MAIN LIST + TREEMAP + EMPTY AREA -->
       <Grid Grid.Row="3">
-       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-       <StackPanel Name="MapTools" Orientation="Horizontal" Margin="20,2,16,5" Visibility="Collapsed">
-         <Button Name="Level" Content="本层" Margin="0,0,6,0"/>
-         <Button Name="Recursive" Content="全部文件" Margin="0,0,6,0"/>
-         <Button Name="SystemIndex" Content="含系统文件" Margin="0,0,6,0"/>
-         <Button Name="Missing" Content="未读明细" Margin="0,0,6,0"/>
-         <Button Name="Prev" Content="上一页"/><TextBlock Name="PageNo" Margin="8,0" VerticalAlignment="Center"/>
-         <Button Name="Next" Content="下一页"/>
-       </StackPanel>
-       <Canvas Name="Map" Grid.Row="1" Height="155" Background="#FFFFFF" ClipToBounds="True" Margin="20,0,20,6" Visibility="Collapsed"/>
-      <!-- MAIN LISTBOX -->
-      <ListBox Name="Rows" Grid.Row="2" Margin="16,0" BorderThickness="0" Background="Transparent"
-               ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-               VirtualizingPanel.VirtualizationMode="Recycling"
-               VirtualizingPanel.ScrollUnit="Pixel"
-               HorizontalContentAlignment="Stretch">
-        <ListBox.ItemContainerStyle>
-          <Style TargetType="ListBoxItem">
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Template">
-              <Setter.Value>
-                <ControlTemplate TargetType="ListBoxItem">
-                  <Border Background="#FFFFFF" CornerRadius="8" x:Name="b" Margin="0,1">
-                    <ContentPresenter/>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Clean Apple Map Tools Bar -->
+        <DockPanel Name="MapTools" Grid.Row="0" Margin="20,2,20,8" Visibility="Collapsed">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button Name="Prev" Content="上一页" Style="{StaticResource MiniBtn}"/>
+            <TextBlock Name="PageNo" Margin="10,0" VerticalAlignment="Center" FontSize="12" Foreground="#6E6E73"/>
+            <Button Name="Next" Content="下一页" Style="{StaticResource MiniBtn}"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Border Background="#EFEFF4" CornerRadius="8" Padding="2.5" Margin="0,0,10,0">
+              <StackPanel Orientation="Horizontal">
+                <Button Name="Level" Content="本层" Style="{StaticResource SegBtn}"/>
+                <Button Name="Recursive" Content="全部文件" Style="{StaticResource SegBtn}"/>
+              </StackPanel>
+            </Border>
+            <Button Name="SystemIndex" Content="含系统文件" Style="{StaticResource MiniBtn}" Margin="0,0,6,0"/>
+            <Button Name="Missing" Content="未读明细" Style="{StaticResource MiniBtn}"/>
+          </StackPanel>
+        </DockPanel>
+
+        <Canvas Name="Map" Grid.Row="1" Height="156" Background="#FFFFFF" ClipToBounds="True" Margin="20,0,20,8" Visibility="Collapsed"/>
+
+        <!-- MAIN LISTBOX -->
+        <ListBox Name="Rows" Grid.Row="2" Margin="16,0" BorderThickness="0" Background="Transparent"
+                 FocusVisualStyle="{x:Null}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 VirtualizingPanel.VirtualizationMode="Recycling"
+                 VirtualizingPanel.ScrollUnit="Pixel"
+                 HorizontalContentAlignment="Stretch">
+          <ListBox.ItemContainerStyle>
+            <Style TargetType="ListBoxItem">
+              <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+              <Setter Property="Padding" Value="0"/>
+              <Setter Property="Template">
+                <Setter.Value>
+                  <ControlTemplate TargetType="ListBoxItem">
+                    <Border Background="#FFFFFF" CornerRadius="8" x:Name="b" Margin="0,1">
+                      <ContentPresenter/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="b" Property="Background" Value="#F5F5F7"/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Setter.Value>
+              </Setter>
+            </Style>
+          </ListBox.ItemContainerStyle>
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Border BorderBrush="#F2F2F7" BorderThickness="0,0,0,1" Padding="8,0">
+                <StackPanel>
+                  <!-- Location Child Row -->
+                  <Border Visibility="{Binding IsLocation,Converter={StaticResource vis}}" CornerRadius="8" Margin="34,3,4,3" Background="#F8F9FB" BorderBrush="#EAECEF" BorderThickness="1" Padding="12,8">
+                    <Grid ToolTip="{Binding PathHint}">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="26"/><ColumnDefinition Width="96"/><ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="86"/><ColumnDefinition Width="68"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <CheckBox Tag="path" IsChecked="{Binding Selection,Mode=TwoWay}" Visibility="{Binding PathSelectable,Converter={StaticResource vis}}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                      <Path Width="11" Height="11" Stretch="Uniform" Stroke="#9B9BA0" StrokeThickness="1.5" HorizontalAlignment="Left" Margin="2,0" Visibility="{Binding Locked,Converter={StaticResource vis}}" Data="M7,11 V7 A5,5 0 0 1 17,7 V11 M5,11 H19 V21 H5 Z"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Type}" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="#313138" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Grid.Column="2" Text="{Binding PathTitle}" TextWrapping="Wrap" FontSize="11.5" Foreground="#61616B" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                      <TextBlock Grid.Column="3" Text="{Binding PathSize}" VerticalAlignment="Center" HorizontalAlignment="Right" FontFamily="Segoe UI" FontSize="12" FontWeight="SemiBold" Foreground="#1D1D1F" Margin="0,0,10,0"/>
+                      <TextBlock Grid.Column="4" Text="{Binding PathAdvice}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding AdviceInk}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                      <Button Grid.Column="5" Tag="contents" Content="明细" Style="{StaticResource MiniBtn}" Margin="6,0,0,0"/>
+                      <Button Grid.Column="6" Tag="manual" Content="选文件" Visibility="{Binding CanManual,Converter={StaticResource vis}}" Style="{StaticResource SoftGreenBtn}" Padding="9,4" Margin="6,0,0,0"/>
+                    </Grid>
                   </Border>
-                  <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                      <Setter TargetName="b" Property="Background" Value="#F5F5F7"/>
-                    </Trigger>
-                  </ControlTemplate.Triggers>
-                </ControlTemplate>
-              </Setter.Value>
-            </Setter>
-          </Style>
-        </ListBox.ItemContainerStyle>
-        <ListBox.ItemTemplate>
-          <DataTemplate>
-            <Border BorderBrush="#F2F2F7" BorderThickness="0,0,0,1" Padding="8,0">
-              <StackPanel>
-                <Grid Height="56" Background="Transparent" Cursor="Hand" Tag="expand">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="22"/>
-                    <ColumnDefinition Width="26"/>
-                    <ColumnDefinition Width="42"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="116"/>
-                    <ColumnDefinition Width="136"/>
-                    <ColumnDefinition Width="102"/>
-                  </Grid.ColumnDefinitions>
 
-                  <!-- Disclosure Chevron -->
-                  <Path Grid.Column="0" Width="8" Height="8" Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Center"
-                        Stroke="#AEAEB2" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
-                    <Path.Style>
-                      <Style TargetType="Path">
-                        <Setter Property="Data" Value="M9,6 L15,12 L9,18"/>
-                        <Style.Triggers>
-                          <DataTrigger Binding="{Binding Open}" Value="True">
-                            <Setter Property="Data" Value="M6,9 L12,15 L18,9"/>
-                          </DataTrigger>
-                        </Style.Triggers>
-                      </Style>
-                    </Path.Style>
-                  </Path>
+                  <!-- Standard / Branch Row -->
+                  <Grid Height="56" Background="Transparent" Margin="{Binding Indent}" Cursor="Hand" Tag="expand" Visibility="{Binding StandardRow,Converter={StaticResource vis}}">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="22"/>
+                      <ColumnDefinition Width="26"/>
+                      <ColumnDefinition Width="42"/>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="116"/>
+                      <ColumnDefinition Width="136"/>
+                      <ColumnDefinition Width="104"/>
+                    </Grid.ColumnDefinitions>
 
-                  <!-- Checkbox or Lock -->
-                  <CheckBox Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center"
-                            IsChecked="{Binding Selection,Mode=TwoWay}"
-                            Visibility="{Binding Selectable,Converter={StaticResource vis}}"/>
-                  <Path Grid.Column="1" Width="12" Height="12" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,0,0"
-                        Stroke="#AEAEB2" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                        Visibility="{Binding Locked,Converter={StaticResource vis}}"
-                        Data="M7,11 V7 A5,5 0 0 1 17,7 V11 M5,11 H19 A2,2 0 0 1 21,13 V20 A2,2 0 0 1 19,22 H5 A2,2 0 0 1 3,20 V13 A2,2 0 0 1 5,11 Z"/>
-
-                  <!-- Icon Badge -->
-                  <Grid Grid.Column="2" Width="32" Height="32" HorizontalAlignment="Left">
-                    <Image Width="28" Height="28" Source="{Binding AppIcon}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
-                    <Border CornerRadius="8" Background="{Binding Tint}">
-                      <Border.Style>
-                        <Style TargetType="Border">
-                          <Setter Property="Visibility" Value="Collapsed"/>
+                    <!-- Disclosure Chevron -->
+                    <Path Grid.Column="0" Width="8" Height="8" Stretch="Uniform" VerticalAlignment="Center" HorizontalAlignment="Center"
+                          Stroke="#AEAEB2" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
+                      <Path.Style>
+                        <Style TargetType="Path">
+                          <Setter Property="Data" Value="M9,6 L15,12 L9,18"/>
                           <Style.Triggers>
-                            <DataTrigger Binding="{Binding AppIcon}" Value="{x:Null}">
-                              <Setter Property="Visibility" Value="Visible"/>
+                            <DataTrigger Binding="{Binding Open}" Value="True">
+                              <Setter Property="Data" Value="M6,9 L12,15 L18,9"/>
                             </DataTrigger>
                           </Style.Triggers>
                         </Style>
-                      </Border.Style>
-                    <Path Width="15" Height="15" Stretch="Uniform" Data="{Binding IconGeometry}"
-                          Stroke="{Binding Ink}" StrokeThickness="1.75" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                          VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                  </Border>
+                      </Path.Style>
+                    </Path>
 
-                  </Grid>
-                  <!-- Name + Path -->
-                  <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,14,0">
-                    <TextBlock FontWeight="SemiBold" Foreground="#1D1D1F" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" FontSize="13"/>
-                    <TextBlock Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding LocationsText}" Foreground="#86868B" FontSize="11.5" Margin="0,2,0,0"/>
-                  </StackPanel>
+                    <!-- Checkbox or Lock -->
+                    <CheckBox Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center"
+                              IsChecked="{Binding Selection,Mode=TwoWay}"
+                              Visibility="{Binding Selectable,Converter={StaticResource vis}}"/>
+                    <Path Grid.Column="1" Width="12" Height="12" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,0,0"
+                          Stroke="#AEAEB2" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                          Visibility="{Binding Locked,Converter={StaticResource vis}}"
+                          Data="M7,11 V7 A5,5 0 0 1 17,7 V11 M5,11 H19 A2,2 0 0 1 21,13 V20 A2,2 0 0 1 19,22 H5 A2,2 0 0 1 3,20 V13 A2,2 0 0 1 5,11 Z"/>
 
-                  <!-- Type -->
-                  <TextBlock Grid.Column="4" Text="{Binding Type}" Foreground="#6E6E73" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-
-                  <!-- Size + Slim Progress -->
-                  <StackPanel Grid.Column="5" VerticalAlignment="Center" Width="96" HorizontalAlignment="Right" Margin="0,0,14,0">
-                    <TextBlock Foreground="#1D1D1F" Text="{Binding Display}" HorizontalAlignment="Right" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="13"/>
-                    <Grid Margin="0,4,0,0" Height="2.5">
-                      <Border Background="#EFEFF4" CornerRadius="1.25"/>
-                      <Border Background="{Binding Ink}" Width="{Binding Bar}" HorizontalAlignment="Left" CornerRadius="1.25"/>
+                    <!-- Icon Badge -->
+                    <Grid Grid.Column="2" Width="32" Height="32" HorizontalAlignment="Left">
+                      <Image Width="28" Height="28" Source="{Binding AppIcon}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                      <Border CornerRadius="8" Background="{Binding Tint}">
+                        <Border.Style>
+                          <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding AppIcon}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Visible"/>
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </Border.Style>
+                        <Path Width="15" Height="15" Stretch="Uniform" Data="{Binding IconGeometry}"
+                              Stroke="{Binding Ink}" StrokeThickness="1.75" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                              VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                      </Border>
                     </Grid>
-                  </StackPanel>
 
-                  <Button Grid.Column="6" Tag="uninstall" Content="卸载" Margin="10,0,0,0" Padding="16,4" HorizontalAlignment="Left" VerticalAlignment="Center" Foreground="#047857" Background="#E8F8F0" Visibility="{Binding CanUninstall,Converter={StaticResource vis}}"/>
-                  <Button Grid.Column="6" Tag="manual" Content="手动删除" ToolTip="逐个选择文件，确认后永久删除" Margin="10,0,0,0" Padding="8,4" HorizontalAlignment="Left" VerticalAlignment="Center" FontSize="11" Foreground="#A04B08" Background="#FFF6E5" Visibility="{Binding ManualButton,Converter={StaticResource vis}}"/>
-                  <!-- Advice Pill -->
-                  <Border Grid.Column="6" Visibility="{Binding ShowAdvice,Converter={StaticResource vis}}" Background="{Binding AdviceBg}" HorizontalAlignment="Left" Margin="10,0,0,0" VerticalAlignment="Center" CornerRadius="5.5" Padding="8,3">
-                    <TextBlock Foreground="{Binding AdviceInk}" Text="{Binding Advice}" FontSize="11" FontWeight="SemiBold"/>
+                    <!-- Name + Subtitle -->
+                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,14,0">
+                      <TextBlock FontWeight="SemiBold" Foreground="#1D1D1F" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" FontSize="13"/>
+                      <TextBlock Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding LocationsText}" Foreground="#86868B" FontSize="11.5" Margin="0,2,0,0"/>
+                    </StackPanel>
+
+                    <!-- Type -->
+                    <TextBlock Grid.Column="4" Text="{Binding Type}" Foreground="#6E6E73" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+
+                    <!-- Size + Slim Progress -->
+                    <StackPanel Grid.Column="5" VerticalAlignment="Center" Width="96" HorizontalAlignment="Right" Margin="0,0,14,0">
+                      <TextBlock Foreground="#1D1D1F" Text="{Binding Display}" HorizontalAlignment="Right" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="13"/>
+                      <Grid Margin="0,4,0,0" Height="2.5">
+                        <Border Background="#EFEFF4" CornerRadius="1.25"/>
+                        <Border Background="{Binding Ink}" Width="{Binding Bar}" HorizontalAlignment="Left" CornerRadius="1.25"/>
+                      </Grid>
+                    </StackPanel>
+
+                    <Button Grid.Column="6" Tag="uninstall" Content="卸载" Style="{StaticResource SoftGreenBtn}" Margin="10,0,0,0" Padding="15,4.5" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="{Binding CanUninstall,Converter={StaticResource vis}}"/>
+                    <Button Grid.Column="6" Tag="manual" Content="手动删除" Style="{StaticResource SoftAmberBtn}" ToolTip="逐个选择文件，确认后永久删除" Margin="10,0,0,0" Padding="9,4.5" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="{Binding ManualButton,Converter={StaticResource vis}}"/>
+                    <Border Grid.Column="6" Visibility="{Binding ShowAdvice,Converter={StaticResource vis}}" Background="{Binding AdviceBg}" HorizontalAlignment="Left" Margin="10,0,0,0" VerticalAlignment="Center" CornerRadius="5.5" Padding="8,3">
+                      <TextBlock Foreground="{Binding AdviceInk}" Text="{Binding Advice}" FontSize="11" FontWeight="SemiBold"/>
+                    </Border>
+                  </Grid>
+
+                  <!-- Bulk Selection Strip -->
+                  <Border Visibility="{Binding ShowBulkSelection,Converter={StaticResource vis}}" Margin="34,2,4,6" Padding="12,7" CornerRadius="8" Background="#F4F6F8" BorderBrush="#E5E7EB" BorderThickness="1">
+                    <DockPanel>
+                      <Button DockPanel.Dock="Left" Tag="selectManual" Content="{Binding ManualAction}" IsEnabled="{Binding HasManual}" Style="{StaticResource SoftAmberBtn}" Margin="0,0,6,0"
+                              ToolTip="只切换本软件当前筛选结果中的需确认项，包含尚未展开的路径。此操作不会删除文件。"/>
+                      <Button DockPanel.Dock="Left" Tag="selectOptional" Content="{Binding OptionalAction}" IsEnabled="{Binding HasOptional}" Style="{StaticResource SoftGreenBtn}" Margin="0,0,6,0"
+                              ToolTip="只切换本软件当前筛选结果中的可选清理文件，保留推荐和需确认项的选择。"/>
+                      <Button DockPanel.Dock="Left" Tag="selectAll" Content="{Binding AllAction}" Style="{StaticResource MiniBtn}" Padding="11,4.5" Margin="0,0,12,0"
+                              ToolTip="切换本软件当前筛选结果中的全部可选项，包含推荐、可选清理和需确认项。只读项不受影响。"/>
+                      <TextBlock Text="{Binding BulkSummary}" VerticalAlignment="Center" FontSize="11.5" Foreground="#61616B" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
                   </Border>
-                </Grid>
 
-                <!-- Apple Inset Detail Sheet -->
-                <Border Visibility="{Binding Open,Converter={StaticResource vis}}" Margin="48,0,8,10" CornerRadius="9" Background="#F5F5F7" Padding="14,11">
-                  <StackPanel>
-                    <TextBlock Text="{Binding Caption}" TextWrapping="Wrap" Foreground="#1D1D1F" FontSize="12" LineHeight="18"/>
-                    <TextBlock Text="{Binding LocationsText}" MaxHeight="110" TextWrapping="Wrap" Foreground="#86868B" FontSize="11" Margin="0,4,0,10"/>
-                    <WrapPanel Orientation="Horizontal">
-                      <Button Tag="uninstall" Content="卸载软件" Visibility="{Binding CanUninstall,Converter={StaticResource vis}}" Margin="0,0,8,0"/>
-                      <Button Tag="review" Content="关联文件与残留" Visibility="{Binding CanReview,Converter={StaticResource vis}}" Margin="0,0,8,0"/>
-                      <Button Tag="details" Content="查看文件清单" Visibility="{Binding CanClean,Converter={StaticResource vis}}" Margin="0,0,8,0"/>
-                      <Button Tag="browse" Content="查看子目录" Visibility="{Binding HasFolder,Converter={StaticResource vis}}" Margin="0,0,8,0"/>
-                      <Button Tag="locate" Content="在资源管理器中显示" Visibility="{Binding CanLocate,Converter={StaticResource vis}}" Margin="0,0,8,0"/>
-                      <Button Tag="manual" Content="选择文件手动删除" Visibility="{Binding CanManual,Converter={StaticResource vis}}" Margin="0,0,8,0"/>
-                      <Button Tag="contents" Content="查看文件明细" Visibility="{Binding CanInspect,Converter={StaticResource vis}}"/>
-                    </WrapPanel>
-                  </StackPanel>
-                </Border>
-              </StackPanel>
-            </Border>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
+                  <!-- Clean Layered Apple Inset Detail Card -->
+                  <Border Visibility="{Binding DetailsOpen,Converter={StaticResource vis}}" Margin="48,2,4,12" CornerRadius="9" Background="#FFFFFF" BorderBrush="#E5E5EA" BorderThickness="1">
+                    <Grid>
+                      <Border Width="3" Background="#10B981" HorizontalAlignment="Left" CornerRadius="9,0,0,9"/>
+                      <StackPanel Margin="16,12,14,8">
+                        <TextBlock Text="{Binding Caption}" TextWrapping="Wrap" Foreground="#1D1D1F" FontSize="12" LineHeight="18"/>
+                        <TextBlock Text="{Binding LocationsText}" MaxHeight="110" TextWrapping="Wrap" Foreground="#86868B" FontSize="11" Margin="0,4,0,10"/>
+                        <WrapPanel Orientation="Horizontal">
+                          <Button Tag="uninstall" Content="卸载软件" Style="{StaticResource SoftGreenBtn}" Padding="11,5" Visibility="{Binding CanUninstall,Converter={StaticResource vis}}" Margin="0,0,8,6"/>
+                          <Button Tag="review" Content="关联文件与残留" Style="{StaticResource MiniBtn}" Padding="11,5" Visibility="{Binding CanReview,Converter={StaticResource vis}}" Margin="0,0,8,6"/>
+                          <Button Tag="details" Content="查看文件清单" Style="{StaticResource SoftGreenBtn}" Padding="11,5" Visibility="{Binding CanClean,Converter={StaticResource vis}}" Margin="0,0,8,6"/>
+                          <Button Tag="browse" Content="查看子目录" Style="{StaticResource MiniBtn}" Padding="11,5" Visibility="{Binding HasFolder,Converter={StaticResource vis}}" Margin="0,0,8,6"/>
+                          <Button Tag="locate" Content="在资源管理器中显示" Style="{StaticResource MiniBtn}" Padding="11,5" Visibility="{Binding CanLocate,Converter={StaticResource vis}}" Margin="0,0,8,6"/>
+                          <Button Tag="manual" Content="选择文件手动删除" Style="{StaticResource SoftAmberBtn}" Padding="11,5" Visibility="{Binding CanManual,Converter={StaticResource vis}}" Margin="0,0,8,6"/>
+                          <Button Tag="contents" Content="查看文件明细" Style="{StaticResource MiniBtn}" Padding="11,5" Visibility="{Binding CanInspect,Converter={StaticResource vis}}" Margin="0,0,8,6"/>
+                        </WrapPanel>
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
 
-      <!-- EMPTY / SCANNING OVERLAY -->
-      <StackPanel Name="Empty" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="560">
-        <Border Width="48" Height="48" CornerRadius="13" Background="#E8F8F0" HorizontalAlignment="Center" Margin="0,0,0,12">
-          <Path Name="EmptyIcon" Width="21" Height="21" Stretch="Uniform" Stroke="#059669" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-        </Border>
-        <TextBlock Name="EmptyTitle" FontSize="16" FontWeight="SemiBold" Foreground="#1D1D1F" TextAlignment="Center"/>
-        <ProgressBar Name="Busy" Height="4" BorderThickness="0" Margin="0,14" Width="320" IsIndeterminate="True" Background="#E5E5EA" Foreground="#059669"/>
-        <TextBlock Name="EmptyHint" Foreground="#86868B" FontSize="12" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
-      </StackPanel>
-
+        <!-- EMPTY / SCANNING OVERLAY -->
+        <StackPanel Name="Empty" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="560">
+          <Border Width="48" Height="48" CornerRadius="13" Background="#E8F8F0" HorizontalAlignment="Center" Margin="0,0,0,12">
+            <Path Name="EmptyIcon" Width="21" Height="21" Stretch="Uniform" Stroke="#059669" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+          </Border>
+          <TextBlock Name="EmptyTitle" FontSize="16" FontWeight="SemiBold" Foreground="#1D1D1F" TextAlignment="Center"/>
+          <ProgressBar Name="Busy" Height="4" BorderThickness="0" Margin="0,14" Width="320" IsIndeterminate="True" Background="#E5E5EA" Foreground="#059669"/>
+          <TextBlock Name="EmptyHint" Foreground="#86868B" FontSize="12" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
+        </StackPanel>
       </Grid>
+
       <!-- MACOS FOOTER ACTION BAR -->
       <Border Grid.Row="4" Background="#FBFBFD" BorderBrush="#E5E5EA" BorderThickness="0,1,0,0" Padding="20,0">
         <Grid VerticalAlignment="Center">
@@ -618,11 +855,16 @@
             <ColumnDefinition Width="Auto"/>
           </Grid.ColumnDefinitions>
 
-          <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-            <Button Name="SelectAuto" Content="仅选推荐" Margin="0,0,8,0"/>
-            <Button Name="SelectNone" Content="取消全选" Margin="0,0,14,0"/>
-            <TextBlock Name="Hint" Foreground="#86868B" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="430"/>
-          </StackPanel>
+          <Grid Grid.Column="0" Margin="0,0,16,0" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="0" Name="SelectAuto" Content="仅选推荐" Margin="0,0,8,0"/>
+            <Button Grid.Column="1" Name="SelectNone" Content="取消全选" Margin="0,0,14,0"/>
+            <TextBlock Grid.Column="2" Name="Hint" Foreground="#86868B" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          </Grid>
 
           <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
             <TextBlock Name="Selection" Margin="0,0,14,0" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12.5" Foreground="#1D1D1F"/>

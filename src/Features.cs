@@ -55,8 +55,8 @@ public partial class MainWindowController {
         offset=0; matched=null;
         Show("Rows",true);Show("Map",true);Show("Busy",false);Show("Empty",false);
         bool deep=recursive || q.Length>0;
-        B("Level").Foreground=Color(deep?"#6E6E73":"#059669");
-        B("Recursive").Foreground=Color(!deep?"#6E6E73":"#059669");
+        StyleSeg(B("Level"), !deep);
+        StyleSeg(B("Recursive"), deep);
         B("SystemIndex").IsEnabled=!scan.SystemIndexed;
         B("SystemIndex").Content=scan.SystemIndexed?"已含系统":"含系统文件";
         B("Missing").Content="未读 "+scan.Unread.Count;
@@ -105,10 +105,17 @@ public partial class MainWindowController {
         T("Hint").Text="列表合计 "+Entry.Format(sum)+" · 色块表示本层，双击目录进入，搜索包含子目录。";
         UpdateSelectionSummary();
     }
+    void StyleSeg(Button b, bool active){
+        b.Background=active?Brushes.White:Brushes.Transparent;
+        b.BorderBrush=active?Color("#D8D8DC"):Brushes.Transparent;
+        b.BorderThickness=active?new Thickness(0.75):new Thickness(0);
+        b.Foreground=Color(active?"#059669":"#6E6E73");
+        b.FontWeight=active?FontWeights.SemiBold:FontWeights.Normal;
+    }
     List<Entry> ProgramView(){
-        B("Programs").Foreground=Color(programMode==0?"#059669":"#6E6E73");
-        B("Leftovers").Foreground=Color(programMode==1?"#059669":"#6E6E73");
-        B("After").Foreground=Color(programMode==2?"#059669":"#6E6E73");
+        StyleSeg(B("Programs"), programMode==0);
+        StyleSeg(B("Leftovers"), programMode==1);
+        StyleSeg(B("After"), programMode==2);
         if(programMode==2 && lastReview!=null) {
             T("Hint").Text=reviewStatus;
             return postRows;
@@ -163,28 +170,43 @@ public partial class MainWindowController {
             SelectRemaining(safe);
     }
     void SelectRemaining(List<Entry> groups){
-        var d=CreateSheet("选择需要清理的缓存",Math.Min(760,Window.ActualWidth-40),Math.Min(480,Window.ActualHeight-40),true);
-        var panel=new DockPanel{Margin=new Thickness(20)};
-        d.Content=panel;
-        var note=new TextBlock{Text="只选择已确认不需要的缓存和诊断日志。下一步将列出文件供最终确认。",Margin=new Thickness(0,0,0,12),TextWrapping=TextWrapping.Wrap};
+        var d=CreateSheet("选择需要清理的缓存",Math.Min(760,Window.ActualWidth-40),Math.Min(500,Window.ActualHeight-40),true);
+        d.MinWidth=500; d.MinHeight=320;
+        var panel=new DockPanel{Margin=new Thickness(20,16,20,18)};
+        var note=new Border{
+            Background=Color("#F5F5F7"), CornerRadius=new CornerRadius(9),
+            Padding=new Thickness(14,10,14,10), Margin=new Thickness(0,0,0,12),
+            Child=new TextBlock{Text="只选择已确认不需要的缓存和诊断日志。下一步将列出文件供最终确认。",Foreground=Color("#1D1D1F"),FontSize=12.5,TextWrapping=TextWrapping.Wrap}
+        };
         DockPanel.SetDock(note,Dock.Top);panel.Children.Add(note);
         var foot=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,14,0,0)};
         DockPanel.SetDock(foot,Dock.Bottom);panel.Children.Add(foot);
-        var cancel=new Button{Content="取消",IsCancel=true,IsDefault=true};
-        var next=new Button{Content="核对文件",IsEnabled=false,Style=(Style)Window.Resources["PrimaryBtn"],Margin=new Thickness(10,0,0,0)};
+        var cancel=new Button{Content="取消",IsCancel=true,IsDefault=true,Padding=new Thickness(18,6.5,18,6.5)};
+        var next=new Button{Content="核对文件",IsEnabled=false,Style=(Style)Window.Resources["PrimaryBtn"],Padding=new Thickness(18,6.5,18,6.5),Margin=new Thickness(10,0,0,0)};
         foot.Children.Add(cancel);foot.Children.Add(next);
+        var box=new Border{Background=Color("#FFFFFF"),BorderBrush=Color("#E5E5EA"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(9),Padding=new Thickness(4)};
         var options=new StackPanel();
-        panel.Children.Add(new ScrollViewer{Content=options,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        box.Child=new ScrollViewer{Content=options,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        panel.Children.Add(box);
         var chosen=new List<Entry>();
         foreach(var x in groups){
-            var row=new DockPanel{Margin=new Thickness(3,8,3,8)};
-            var box=new CheckBox{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(2,0,12,0)};
-            box.Click+=(s,e)=>{if(box.IsChecked==true)chosen.Add(x);else chosen.Remove(x);next.IsEnabled=chosen.Count>0;};
-            row.Children.Add(box);
-            row.Children.Add(new TextBlock{Text=x.Name+"    "+x.Display+"\n"+x.Path,TextWrapping=TextWrapping.Wrap});
-            options.Children.Add(row);
+            var rowBorder=new Border{BorderBrush=Color("#F2F2F7"),BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(10,9,10,9)};
+            var row=new DockPanel();
+            var sizeTxt=new TextBlock{Text=x.Display,FontFamily=new FontFamily("Segoe UI"),FontWeight=FontWeights.SemiBold,FontSize=12.5,Foreground=Color("#1D1D1F"),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,0,0)};
+            DockPanel.SetDock(sizeTxt,Dock.Right);
+            row.Children.Add(sizeTxt);
+            var boxCheck=new CheckBox{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,12,0)};
+            boxCheck.Click+=(s,e)=>{if(boxCheck.IsChecked==true)chosen.Add(x);else chosen.Remove(x);next.IsEnabled=chosen.Count>0;};
+            row.Children.Add(boxCheck);
+            var info=new StackPanel();
+            info.Children.Add(new TextBlock{Text=x.Name,FontWeight=FontWeights.SemiBold,FontSize=12.5,Foreground=Color("#1D1D1F"),TextTrimming=TextTrimming.CharacterEllipsis});
+            info.Children.Add(new TextBlock{Text=x.Path,FontSize=11,Foreground=Color("#86868B"),TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,2,0,0)});
+            row.Children.Add(info);
+            rowBorder.Child=row;
+            options.Children.Add(rowBorder);
         }
         next.Click+=(s,e)=>d.DialogResult=true;
+        SetSheetContent(d,"选择需要清理的缓存",panel);
         if(d.ShowDialog()==true)CleanPicked(chosen);
     }
 }

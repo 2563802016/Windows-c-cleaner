@@ -175,7 +175,7 @@ internal sealed class AppIcons {
             group.AppIcon=group.Parts.Select(e=>e.AppIcon).FirstOrDefault(i=>i!=null) ?? Lookup(group.Name.Split('·')[0].Trim());
             foreach(var item in group.Sources)item.AppIcon=group.AppIcon;
         }
-        foreach(var row in scan.Optional.Where(e=>e.Group))row.AppIcon=row.Sources[0].AppIcon;
+        foreach(var row in scan.AppLocations.Concat(scan.Optional).Concat(scan.Recommended))row.AppIcon=row.Sources[0].AppIcon ?? Lookup(row.OwnerLabel);
         sources.Clear();
         apps.Clear();
         cache.Clear();

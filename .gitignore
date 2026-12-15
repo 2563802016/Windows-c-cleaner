@@ -3,6 +3,7 @@
 *.log
 CleanC.log
 logs/
+work/
 
 # icon preview renders
 icon/preview/

@@ -36,6 +36,7 @@ $sources = @(
     (Join-Path $PSScriptRoot 'Removal.cs'),
     (Join-Path $PSScriptRoot 'Discovery.cs'),
     (Join-Path $PSScriptRoot 'ManualDialog.cs'),
+    (Join-Path $PSScriptRoot 'Categories.cs'),
     (Join-Path $PSScriptRoot 'Evidence.cs'),
     (Join-Path $PSScriptRoot 'Manual.cs'),
     (Join-Path $PSScriptRoot 'CacheScan.cs'),

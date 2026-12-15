@@ -5,44 +5,73 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using WpfPath = System.Windows.Shapes.Path;
 
 namespace CleanC {
 public partial class MainWindowController {
     List<IndexedFile> ChooseManual(Entry row){
         var files=scan.ManualList(row);
         if(files.Count==0)return null;
-        var dialog=CreateSheet("手动删除 · "+row.Name+" · "+row.Type,Math.Min(850,Window.ActualWidth-40),Math.Min(580,Window.ActualHeight-36),true);
-        dialog.MinWidth=615;dialog.MinHeight=360;
-        var root=new DockPanel{Margin=new Thickness(20)};
-        dialog.Content=root;
+        string title="手动删除 · "+row.Name;
+        var dialog=CreateSheet(title,Math.Min(850,Window.ActualWidth-40),Math.Min(590,Window.ActualHeight-36),true);
+        dialog.MinWidth=615;dialog.MinHeight=380;
+
+        var root=new DockPanel{Margin=new Thickness(20,16,20,18)};
         var header=new StackPanel();
         DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
-        header.Children.Add(new Border{
-            CornerRadius=new CornerRadius(9),Background=Color("#FFF6E5"),Padding=new Thickness(14,11,14,11),
-            Child=new TextBlock{Foreground=Color("#92400E"),TextWrapping=TextWrapping.Wrap,LineHeight=20,
-                Text="请先关闭相关软件。手动删除可能导致应用无法启动、登录失效或个人数据丢失。确认后永久删除，不经过回收站。\n这里只列出可手动选择的文件。点击一行勾选，修改筛选条件会清空选择。"}});
+
+        var banner=new Border{
+            CornerRadius=new CornerRadius(9),Background=Color("#FFF6E5"),BorderBrush=Color("#F4D9AE"),BorderThickness=new Thickness(1),
+            Padding=new Thickness(14,11,14,11),
+            Child=new TextBlock{Foreground=Color("#92400E"),FontSize=12.5,TextWrapping=TextWrapping.Wrap,LineHeight=19,
+                Text="请先关闭相关软件。手动删除可能导致应用无法启动、登录失效或个人数据丢失，确认后将永久删除。\n仅列出可手动选择的文件。点击行即可勾选，变更筛选关键词会重置当前勾选。"}};
+        header.Children.Add(banner);
+
         var tools=new DockPanel{Margin=new Thickness(0,12,0,12)};
         header.Children.Add(tools);
-        var all=new Button{Content="全选当前结果",Margin=new Thickness(10,0,0,0)};
-        var clear=new Button{Content="清空选择",Margin=new Thickness(10,0,0,0)};
+        var clear=new Button{Content="清空选择",Style=(Style)Window.Resources["MiniBtn"],Padding=new Thickness(12,5.5,12,5.5),Margin=new Thickness(8,0,0,0)};
+        var all=new Button{Content="全选当前结果",Style=(Style)Window.Resources["SoftGreenBtn"],Padding=new Thickness(12,5.5,12,5.5),Margin=new Thickness(10,0,0,0)};
         DockPanel.SetDock(clear,Dock.Right);tools.Children.Add(clear);
         DockPanel.SetDock(all,Dock.Right);tools.Children.Add(all);
-        tools.Children.Add(new TextBlock{Text="筛选路径",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,0)});
-        var query=new TextBox{Padding=new Thickness(7,4,7,4),BorderBrush=Color("#D1D1D6"),VerticalContentAlignment=VerticalAlignment.Center};
-        tools.Children.Add(query);
+
+        var searchWrap=new Border{Background=Color("#EFEFF4"),CornerRadius=new CornerRadius(14),Padding=new Thickness(11,5,11,5),VerticalAlignment=VerticalAlignment.Center};
+        var searchDock=new DockPanel();
+        var sIcon=new WpfPath{Width=12,Height=12,Stretch=Stretch.Uniform,Data=Icons.Search,Stroke=Color("#8E8E93"),StrokeThickness=1.8,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
+        DockPanel.SetDock(sIcon,Dock.Left);
+        var clearQuery=new Button{Content="×",Padding=new Thickness(4,0,4,0),FontSize=13,Background=Brushes.Transparent,BorderThickness=new Thickness(0),Foreground=Color("#8E8E93"),Visibility=Visibility.Collapsed,FocusVisualStyle=null};
+        DockPanel.SetDock(clearQuery,Dock.Right);
+        var inputGrid=new Grid();
+        var placeholder=new TextBlock{Text="筛选文件路径或文件名",Foreground=Color("#8E8E93"),FontSize=12,VerticalAlignment=VerticalAlignment.Center};
+        var query=new TextBox{BorderThickness=new Thickness(0),Background=Brushes.Transparent,Padding=new Thickness(0),Foreground=Color("#1D1D1F"),FontSize=12,VerticalContentAlignment=VerticalAlignment.Center,FocusVisualStyle=null};
+        inputGrid.Children.Add(placeholder);
+        inputGrid.Children.Add(query);
+        searchDock.Children.Add(sIcon);
+        searchDock.Children.Add(clearQuery);
+        searchDock.Children.Add(inputGrid);
+        searchWrap.Child=searchDock;
+        tools.Children.Add(searchWrap);
+
         var footer=new DockPanel{Margin=new Thickness(0,14,0,0)};
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
-        var next=new Button{Content="核对删除清单",IsEnabled=false,Style=(Style)Window.Resources["PrimaryBtn"],Margin=new Thickness(10,0,0,0)};
+        var next=new Button{Content="核对删除清单",IsEnabled=false,Style=(Style)Window.Resources["DangerBtn"],Padding=new Thickness(18,6.5,18,6.5),Margin=new Thickness(10,0,0,0)};
         DockPanel.SetDock(next,Dock.Right);footer.Children.Add(next);
-        var cancel=new Button{Content="取消",IsCancel=true};
+        var cancel=new Button{Content="取消",IsCancel=true,Padding=new Thickness(18,6.5,18,6.5)};
         DockPanel.SetDock(cancel,Dock.Right);footer.Children.Add(cancel);
-        var summary=new TextBlock{VerticalAlignment=VerticalAlignment.Center};
+        var summary=new TextBlock{VerticalAlignment=VerticalAlignment.Center,Foreground=Color("#6E6E73"),FontSize=12.5};
         footer.Children.Add(summary);
-        var list=new ListBox{ItemsSource=files,SelectionMode=SelectionMode.Multiple,HorizontalContentAlignment=HorizontalAlignment.Stretch,
-            ItemTemplate=(DataTemplate)Window.Resources["ManualFileTemplate"],BorderBrush=Color("#E5E5EA")};
+
+        var listBoxWrap=new Border{Background=Color("#FFFFFF"),BorderBrush=Color("#E5E5EA"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(9),Padding=new Thickness(2)};
+        var list=new ListBox{
+            ItemsSource=files,SelectionMode=SelectionMode.Multiple,HorizontalContentAlignment=HorizontalAlignment.Stretch,
+            ItemTemplate=(DataTemplate)Window.Resources["ManualFileTemplate"],
+            ItemContainerStyle=(Style)Window.Resources["CleanListItem"],
+            FocusVisualStyle=null,BorderThickness=new Thickness(0),Background=Brushes.Transparent
+        };
         ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
         VirtualizingStackPanel.SetVirtualizationMode(list,VirtualizationMode.Recycling);
-        root.Children.Add(list);
+        listBoxWrap.Child=list;
+        root.Children.Add(listBoxWrap);
+
         long bytes=0;
         Action update=()=>{
             int n=list.SelectedItems.Count;
@@ -55,15 +84,21 @@ public partial class MainWindowController {
             update();
         };
         query.TextChanged+=(s,e)=>{
+            bool empty=query.Text.Length==0;
+            placeholder.Visibility=empty?Visibility.Visible:Visibility.Collapsed;
+            clearQuery.Visibility=empty?Visibility.Collapsed:Visibility.Visible;
             list.UnselectAll();
             string term=query.Text.Trim();
             list.ItemsSource=term.Length==0?files:files.Where(f=>f.Full.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0).ToList();
             update();
         };
+        clearQuery.Click+=(s,e)=>query.Clear();
         all.Click+=(s,e)=>list.SelectAll();
         clear.Click+=(s,e)=>list.UnselectAll();
         next.Click+=(s,e)=>dialog.DialogResult=true;
         update();
+
+        SetSheetContent(dialog,title,root);
         return dialog.ShowDialog()==true?list.SelectedItems.Cast<IndexedFile>().ToList():null;
     }
 
@@ -89,7 +124,7 @@ public partial class MainWindowController {
             });
             string result="已删除 "+done+" 个文件，合计 "+Entry.Format(sum)+"，跳过 "+lastSkipped.Count+" 个。";
             Cleaner.WriteLog("手动删除完成。"+result);
-            if(lastSkipped.Count>0)ShowListDialog("手动删除结果",result,lastSkipped.Select(p=>p.Value+"    "+p.Key),false);
+            if(lastSkipped.Count>0)ShowListDialog("手动删除结果",result,lastSkipped.Select(p=>"已跳过    "+p.Value+"    "+p.Key),false);
             else ShowInfoDialog("手动删除完成",result);
         }catch(Exception ex){ShowInfoDialog("手动删除未完成",ex.Message);}
         finally{

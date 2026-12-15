@@ -11,6 +11,20 @@ public partial class Scanner {
     // A name, a folder passed by a dialog or a new file under that folder grants no access.
     readonly Dictionary<Entry,HashSet<IndexedFile>> manualFiles=new Dictionary<Entry,HashSet<IndexedFile>>();
     public readonly List<Entry> Optional=new List<Entry>();
+    public readonly List<Entry> AppLocations=new List<Entry>();
+    public readonly List<Entry> Recommended=new List<Entry>();
+    Entry Location(Entry source,List<Entry> parts,bool manual){
+        var row=new Entry(source.Name,source.Path,source.Size,source.Type,source.Note,6,false){
+            IsLocation=true, Sources=new List<Entry>{source},Parts=parts,AuditOnly=!source.IsProtected,
+            IsProtected=source.IsProtected,SearchTerms=source.SearchTerms,ManualCount=manual?source.ManualCount:0,
+            OwnerLabel=source.OwnerLabel??source.Name
+        };
+        if(manual && source.CanManual){
+            manualFiles[row]=manualFiles[source];
+            row.ManualBytes=manualFiles[source].Sum(f=>f.Size);
+        }
+        return row;
+    }
     internal void IndexManual(){
         var byDir=new Dictionary<string,Entry>(CI);
         var allowed=new Dictionary<string,bool>(CI);
@@ -28,23 +42,17 @@ public partial class Scanner {
             Entry row;
             if(byDir.TryGetValue(file.Parent,out row))Offer(row,file,allowed);
         }
-        // The optional view must account for source directories, including unknown formats.
-        var represented=new HashSet<Entry>();
-        foreach(var source in CacheAudit.Where(e=>!e.IsProtected)){
-            var parts=source.Parts.Where(e=>!e.Rule.Auto).ToList();
-            foreach(var e in parts)represented.Add(e);
-            if(source.Parts.Count==0){
-                if(source.CanManual)Optional.Add(source);
-                continue;
-            }
-            if(parts.Count==0 && source.ManualCount<=source.Parts.Sum(e=>e.Rule.Files.Count))continue;
-            var option=new Entry(source.Name,source.Path,source.Size,source.Type,source.Note,6,false){
-                Sources=new List<Entry>{source},Parts=parts,AuditOnly=true,SearchTerms=source.SearchTerms,ManualCount=source.ManualCount
-            };
-            if(source.CanManual)manualFiles[option]=manualFiles[source];
-            Optional.Add(option);
+        // Keep one location per physical source. Rule instances share selection across views.
+        foreach(var source in Groups.SelectMany(g=>g.Group?g.Sources.AsEnumerable():new[]{g}).Distinct()){
+            var all=Location(source,source.Parts,true);
+            AppLocations.Add(all);
+            if(source.IsProtected)continue;
+            var recommended=source.Parts.Where(e=>e.Rule.Auto).ToList();
+            var optional=source.Parts.Where(e=>!e.Rule.Auto).ToList();
+            if(recommended.Count>0)Recommended.Add(Location(source,recommended,false));
+            if(optional.Count>0 || (source.Parts.Count==0 && source.CanManual))
+                Optional.Add(recommended.Count==0?all:Location(source,optional,true));
         }
-        Optional.AddRange(Pages[0].Where(e=>e.CanClean && !e.Rule.Auto && !represented.Contains(e)));
         foreach(var group in Groups){
             if(!group.AuditOnly || group.IsProtected)continue;
             foreach(var source in group.Sources){
@@ -55,7 +63,12 @@ public partial class Scanner {
         }
     }
     void Offer(Entry row,IndexedFile file,Dictionary<string,bool> allowed){
+        if(UserTemps.Contains(row.Path)){
+            if(Cleaner.TempFile(file,file.Flags) && !reported.Contains(file.Full))Register(row,file);
+            return;
+        }
         if(file.SystemArea || !Cleaner.ManualFile(file.Name,file.Flags))return;
+        if(LogName.IsMatch(file.Name) && (ProtectedLog(file) || reported.Contains(file.Full) || (file.Flags&FileAttributes.Hidden)!=0))return;
         bool ok;
         if(!allowed.TryGetValue(file.Parent,out ok))
             allowed[file.Parent]=ok=Cleaner.ManualDir(file.Parent);
@@ -106,10 +119,15 @@ public static partial class Cleaner {
         return !string.IsNullOrEmpty(name) && (flags&ManualBlock)==0 &&
             name.IndexOfAny(new[]{':','/','\\'})<0 && !name.EndsWith(".") && !name.EndsWith(" ") && !NoFile.IsMatch(name);
     }
+    internal static bool TempFile(IndexedFile file,FileAttributes flags){
+        return !file.SystemArea && (flags&ManualBlock)==0 && Scanner.InUserTemp(file.Parent) &&
+            file.Full.Length<=255 && ManualDir(file.Parent) && file.Name.IndexOfAny(new[]{':','/','\\'})<0 &&
+            !file.Name.EndsWith(".") && !file.Name.EndsWith(" ") && !Scanner.Hidden(file.Full,false);
+    }
     internal static bool RemoveManual(Scanner scan,Entry row,IndexedFile file,out string reason){
         reason="受保护或不在当前清单中";
         if(scan==null || file==null || !scan.Permits(row,file) || file.SystemArea ||
-           !ManualDir(file.Parent) || !ManualFile(file.Name,file.Flags) || file.Full.Length>255)return false;
+           !ManualDir(file.Parent) || (!ManualFile(file.Name,file.Flags) && !TempFile(file,file.Flags)) || file.Full.Length>255)return false;
         var target=new Candidate { Path=file.Full,Bytes=file.Size,Stamp=new DateTime(file.Stamp,DateTimeKind.Utc).ToFileTimeUtc() };
         return RemoveVerified(target,null,file,out reason);
     }

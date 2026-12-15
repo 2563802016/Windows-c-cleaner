@@ -37,7 +37,7 @@ public partial class MainWindowController {
     static readonly string[] Titles = { "垃圾清理", "已装软件", "应用数据", "大文件", "个人目录", "目录浏览", "空间地图" };
     static readonly string[] FilterLabels = { "全部", "推荐", "可选", "保护", "深度", "受阻" };
     static readonly string[] Hints = {
-        "手动删除需要单独选文件，不会随推荐清理执行。",
+        "展开软件，按路径勾选。需确认的项目默认不选。",
         "点击「卸载」启动原厂向导，结束后复查 C 盘。其他盘大小采用登记值。",
         "按应用数据目录展示，可能含聊天记录、配置与存档，建议应用内管理。",
         "仅列出 100 MB 及以上单文件，虚拟磁盘或镜像请核对后再处理。",
@@ -97,7 +97,7 @@ public partial class MainWindowController {
         WindowChrome.SetWindowChrome(Window, chrome);
 
         // Allow clicking interactive controls inside the top 52px caption zone
-        foreach (string name in new[] { "TrafficLights", "SearchBoxWrap", "ExportBtn", "Refresh", "Up", "SegWrap" }) {
+        foreach (string name in new[] { "TrafficLights", "SearchBoxWrap", "ExportBtn", "Refresh", "Up", "SegWrap", "AppToolsWrap" }) {
             var el = Find<UIElement>(name);
             if (el != null) WindowChrome.SetIsHitTestVisibleInChrome(el, true);
         }
@@ -213,6 +213,8 @@ public partial class MainWindowController {
         B("Refresh").Click += (s, e) => { if(systemStop!=null) systemStop.Cancel(); else if (timer.IsEnabled && stop != null) stop.Cancel(); else Run(); };
         B("ExportBtn").Click += (s, e) => ExportCurrent();
         B("Up").Click += (s, e) => Navigate(page, Scanner.ParentOf(folder) ?? Scanner.Root);
+        rows.PreviewKeyDown+=KeyOnTree;
+        B("ToggleTree").Click+=(s,e)=>ToggleAll();
         B("Sort").Click += (s, e) => { ascending = !ascending; Render(); };
         B("SelectAuto").Click += (s, e) => Choose(true);
         B("SelectNone").Click += (s, e) => Choose(false);
@@ -234,7 +236,8 @@ public partial class MainWindowController {
                 var g = obj as Grid;
                 if (g != null && (string)g.Tag == "expand") {
                     var item = g.DataContext as Entry;
-                    if (item != null) item.Open = !item.Open;
+                    if(item!=null && item.IsBranch)ToggleBranch(item);
+                    else if (item != null)item.Open=!item.Open;
                     return;
                 }
                 obj = VisualTreeHelper.GetParent(obj);
@@ -333,7 +336,7 @@ public partial class MainWindowController {
         if (!busy) return;
         cleanableBytes = 0;
         Show("TableHeader", false);
-        Show("MapTools", false); Show("AppTools",false); mapDelay.Stop(); mapRequest++;
+        Show("MapTools", false); Show("AppToolsWrap", false); mapDelay.Stop(); mapRequest++;
         Show("Rows", false);
         Show("Map", false);
         Show("Empty", true);
@@ -357,6 +360,7 @@ public partial class MainWindowController {
         Drive();
         rows.ItemsSource = null;
         view = children = null;
+        roots.Clear();visible=null;rows.ItemsSource=null;
         map.Children.Clear();
         for (int i = 0; i < navCounts.Length; i++) navCounts[i].Text = "";
 
@@ -391,7 +395,7 @@ public partial class MainWindowController {
             T("Recommended").Text = Entry.Format(cleanable.Where(x => x.Rule.Auto).Sum(x => x.Size));
 
             for (int i = 0; i < 5; i++) {
-                navCounts[i].Text = (i==0?scan.Groups.Count:scan.Pages[i].Count).ToString();
+                navCounts[i].Text = (i==0?scan.AppLocations.Select(r=>r.OwnerLabel).Distinct(StringComparer.OrdinalIgnoreCase).Count():scan.Pages[i].Count).ToString();
             }
 
             Find<Ellipse>("StatusDot").Fill = Color("#10B981");
@@ -424,8 +428,8 @@ public partial class MainWindowController {
         mapDelay.Stop();
         if(index!=1) programMode=0;
         page = index;
-        Show("MapTools",index==6); Show("AppTools",index==1);
-        Show("After",lastReview!=null);
+        Show("MapTools", index == 6); Show("AppToolsWrap", index == 1);
+        Show("After", lastReview != null);
         B("Leftovers").Content="残留排查 "+scan.Review.Count;
         T("Heading").MaxWidth=index>=5?190:320;
         folder = path;
@@ -462,16 +466,16 @@ public partial class MainWindowController {
         IEnumerable<Entry> filtered = src;
 
         if (page == 0) {
-            if (trashFilter == 0) filtered = scan.Groups;
-            else if (trashFilter == 1) filtered = filtered.Where(x => x.CanClean && x.Rule.Auto);
+            if (trashFilter == 0) filtered = scan.AppLocations;
+            else if (trashFilter == 1) filtered = scan.Recommended;
             else if (trashFilter == 2) filtered = scan.Optional;
-            else if (trashFilter == 3) filtered = scan.Groups.Where(x => x.IsProtected);
-            else if (trashFilter == 4) filtered = scan.CacheAudit;
+            else if (trashFilter == 3) filtered = scan.AppLocations.Where(x => x.IsProtected || !x.PathSelectable);
+            else if (trashFilter == 4) filtered = scan.AppLocations.Where(x=>!x.IsProtected);
             else if(trashFilter==5)filtered=scan.Obstacles;
         }
 
         if (q.Length > 0) {
-            filtered = filtered.Where(x => x.Matches(q));
+            filtered = filtered.Where(x => x.Matches(q) || (useTree && Category(x).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0));
         }
 
         if (page == 0) {
@@ -498,12 +502,11 @@ public partial class MainWindowController {
             T("Hint").Text = "已展示 " + Entry.Format(view.Sum(x => Math.Max(0, x.Size))) + "（不含 Windows 与未读区），点击色块下钻。";
         }
 
-        if(page==0 && trashFilter==2) T("Hint").Text="按位置展示。勾选只处理规则匹配项，手动删除需另选文件。";
+        if(page==0 && trashFilter==2) T("Hint").Text="每个位置单独勾选，需确认的项目会提示风险。";
         if(page==0 && trashFilter==4) T("Hint").Text="目录占用 "+Entry.Format(view.Sum(x=>x.Size))+"，可逐项手动核对文件。";
         if(page==0 && trashFilter==5) T("Hint").Text="含未读目录、近期文件抽查受阻及上次跳过项。清理时会逐个复核。";
         B("Sort").Content = ascending ? "大小  ↑" : "大小  ↓";
-        rows.ItemsSource = view;
-        if (page != 6 && view.Count > 0) rows.ScrollIntoView(view[0]);
+        BindRows(q);
 
         Show("Rows", page != 6);
         Show("Map", page == 6);
@@ -523,15 +526,17 @@ public partial class MainWindowController {
 
     void UpdateSelectionSummary() {
         if (!ready) return;
-        var activeChosen = Picked();
+        if(useTree && visible!=null)foreach(var e in visible.Where(n=>n.IsBranch))e.RefreshSelection();
+        int checkedCount=page==0?view.Count(x=>x.CheckedBytes>0 || x.ManualMarked):0;
+        long checkedSize=page==0?view.Sum(x=>x.CheckedBytes):0;
         T("Selection").Text = page == 0
-            ? "已选 " + activeChosen.Count + " 项  ·  " + Entry.Format(activeChosen.Sum(x => x.Size))
+            ? "已选 " + checkedCount + " 项  ·  " + Entry.Format(checkedSize)
             : page==1 ? "展开查看操作" : page==6 ? "只读" : "当前视图仅用于空间分析";
         B("Clean").Content = page == 0 ? (search.Text.Trim().Length > 0 ? "清理筛选所选" : "清理所选") : "前往垃圾清理";
-        B("Clean").IsEnabled = page != 0 || activeChosen.Count > 0;
+        B("Clean").IsEnabled = page != 0 || checkedCount > 0;
         Show("SelectAuto", page == 0);
         Show("SelectNone", page == 0);
-        if(page==0 && trashFilter>=4) {
+        if(page==0 && trashFilter==5) {
             Show("SelectNone",false);Show("SelectAuto",false);
             T("Selection").Text=trashFilter==5?"只读核对":"按目录核对";
             B("Clean").Content="返回清理";B("Clean").IsEnabled=true;
@@ -543,7 +548,8 @@ public partial class MainWindowController {
         foreach (var x in scan.Pages[0]) {
             if (x.CanClean) x.Chosen = auto && x.Rule.Auto;
         }
-        foreach(var group in scan.Groups.Concat(scan.Optional))group.RefreshSelection();
+        foreach(var row in scan.AppLocations.Where(e=>e.ManualPath))row.Selection=false;
+        foreach(var group in scan.AppLocations.Concat(scan.Optional).Concat(scan.Recommended))group.RefreshSelection();
         search.Clear();
         UpdateSelectionSummary();
     }
@@ -556,7 +562,7 @@ public partial class MainWindowController {
 
         if (b is CheckBox) {
             x.Selection = ((CheckBox)b).IsChecked;
-            foreach(var group in scan.Groups.Concat(scan.Optional))group.RefreshSelection();
+            x.RefreshSelection();
             UpdateSelectionSummary();
             return;
         }
@@ -567,6 +573,7 @@ public partial class MainWindowController {
                 case "locate": Locate(x); break;
                 case "contents": Inspect(x); break;
                 case "manual": ManualDelete(x); break;
+                case "selectManual": case "selectOptional": case "selectAll": ToggleBulkSelection(x,(string)b.Tag); break;
                 case "uninstall": StartRemoval(x); break;
                 case "review": Inspect(x); break;
                 case "details": ShowListDialog(x.Name, x.Caption, x.Rule.Files.Select(f => f.Info), false); break;
@@ -610,12 +617,158 @@ public partial class MainWindowController {
         }finally{ B("ExportBtn").IsEnabled=ready; }
     }
 
+    class SheetLineConverter : System.Windows.Data.IValueConverter {
+        public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) {
+            return SheetRow.Parse(value as string);
+        }
+        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) {
+            throw new NotSupportedException();
+        }
+    }
+
+    DataTemplate BuildSheetRowTemplate() {
+        var visConv = (System.Windows.Data.IValueConverter)Window.Resources["vis"];
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.BorderBrushProperty, Color("#F2F2F7"));
+        border.SetValue(Border.BorderThicknessProperty, new Thickness(0, 0, 0, 1));
+        border.SetValue(Border.PaddingProperty, new Thickness(10, 8, 10, 8));
+        border.SetBinding(FrameworkElement.DataContextProperty, new System.Windows.Data.Binding { Converter = new SheetLineConverter() });
+
+        var grid = new FrameworkElementFactory(typeof(Grid));
+        grid.SetBinding(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding("Raw"));
+        var c0 = new FrameworkElementFactory(typeof(ColumnDefinition)); c0.SetValue(ColumnDefinition.WidthProperty, GridLength.Auto);
+        var c1 = new FrameworkElementFactory(typeof(ColumnDefinition)); c1.SetValue(ColumnDefinition.WidthProperty, new GridLength(1, GridUnitType.Star));
+        var c2 = new FrameworkElementFactory(typeof(ColumnDefinition)); c2.SetValue(ColumnDefinition.WidthProperty, GridLength.Auto);
+        grid.AppendChild(c0); grid.AppendChild(c1); grid.AppendChild(c2);
+
+        var badgeBorder = new FrameworkElementFactory(typeof(Border));
+        badgeBorder.SetValue(Grid.ColumnProperty, 0);
+        badgeBorder.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
+        badgeBorder.SetValue(Border.PaddingProperty, new Thickness(7, 2.5, 7, 2.5));
+        badgeBorder.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 10, 0));
+        badgeBorder.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        badgeBorder.SetBinding(UIElement.VisibilityProperty, new System.Windows.Data.Binding("HasBadge") { Converter = visConv });
+        badgeBorder.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("BadgeBg"));
+        var badgeTxt = new FrameworkElementFactory(typeof(TextBlock));
+        badgeTxt.SetValue(TextBlock.FontSizeProperty, 11.0);
+        badgeTxt.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+        badgeTxt.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Badge"));
+        badgeTxt.SetBinding(TextBlock.ForegroundProperty, new System.Windows.Data.Binding("BadgeInk"));
+        badgeBorder.AppendChild(badgeTxt);
+        grid.AppendChild(badgeBorder);
+
+        var bodyTxt = new FrameworkElementFactory(typeof(TextBlock));
+        bodyTxt.SetValue(Grid.ColumnProperty, 1);
+        bodyTxt.SetValue(TextBlock.FontSizeProperty, 12.0);
+        bodyTxt.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+        bodyTxt.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        bodyTxt.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 12, 0));
+        bodyTxt.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Text"));
+        bodyTxt.SetBinding(TextBlock.FontWeightProperty, new System.Windows.Data.Binding("TextWeight"));
+        bodyTxt.SetBinding(TextBlock.ForegroundProperty, new System.Windows.Data.Binding("TextInk"));
+        grid.AppendChild(bodyTxt);
+
+        var sizeTxt = new FrameworkElementFactory(typeof(TextBlock));
+        sizeTxt.SetValue(Grid.ColumnProperty, 2);
+        sizeTxt.SetValue(TextBlock.FontFamilyProperty, new FontFamily("Segoe UI"));
+        sizeTxt.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+        sizeTxt.SetValue(TextBlock.FontSizeProperty, 12.0);
+        sizeTxt.SetValue(TextBlock.ForegroundProperty, Color("#1D1D1F"));
+        sizeTxt.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Right);
+        sizeTxt.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        sizeTxt.SetValue(FrameworkElement.MinWidthProperty, 72.0);
+        sizeTxt.SetValue(TextBlock.TextAlignmentProperty, TextAlignment.Right);
+        sizeTxt.SetBinding(UIElement.VisibilityProperty, new System.Windows.Data.Binding("HasSize") { Converter = visConv });
+        sizeTxt.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Size"));
+        grid.AppendChild(sizeTxt);
+
+        border.AppendChild(grid);
+        var dt = new DataTemplate { VisualTree = border };
+        return dt;
+    }
+
+    class SheetRow {
+        public string Badge { get; set; }
+        public string BadgeBg { get; set; }
+        public string BadgeInk { get; set; }
+        public string Text { get; set; }
+        public string TextInk { get; set; }
+        public FontWeight TextWeight { get; set; }
+        public string Size { get; set; }
+        public string Raw { get; set; }
+        public bool HasBadge { get { return !string.IsNullOrEmpty(Badge); } }
+        public bool HasSize { get { return !string.IsNullOrEmpty(Size); } }
+
+        public static SheetRow Parse(string raw) {
+            if (string.IsNullOrEmpty(raw)) return new SheetRow { Text = "", TextInk = "#1D1D1F", TextWeight = FontWeights.Normal, Raw = "" };
+            string trimmed = raw.TrimStart();
+            var row = new SheetRow {
+                Raw = raw,
+                TextInk = "#1D1D1F",
+                TextWeight = FontWeights.Normal,
+                BadgeBg = "#F2F2F7",
+                BadgeInk = "#6E6E73"
+            };
+            if (trimmed.StartsWith("▶ ")) {
+                row.Badge = "清理项";
+                row.BadgeBg = "#E8F8F0";
+                row.BadgeInk = "#059669";
+                row.TextWeight = FontWeights.SemiBold;
+                var hParts = trimmed.Substring(2).Split(new[] { "    " }, StringSplitOptions.RemoveEmptyEntries);
+                row.Text = string.Join("  ·  ", hParts).Trim();
+                return row;
+            }
+            var tagMatch = System.Text.RegularExpressions.Regex.Match(trimmed,
+                @"^(可清理|可选缓存|手动选择|需确认|保留|缓存|目录|卸载程序|安装位置|商店包|卸载登记|只读|已跳过|同名软件设置（只读，可能共享）)\s{2,}(.+)$");
+            if (tagMatch.Success) {
+                string tag = tagMatch.Groups[1].Value;
+                string rest = tagMatch.Groups[2].Value.TrimStart();
+                row.Badge = tag == "同名软件设置（只读，可能共享）" ? "注册表" : tag;
+                ApplyBadgeStyle(row, row.Badge);
+                var szMatch = System.Text.RegularExpressions.Regex.Match(rest,
+                    @"^((?:约\s*)?\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|TB))\s{2,}(.+)$",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (szMatch.Success) {
+                    row.Size = szMatch.Groups[1].Value.Trim();
+                    row.Text = (tag == "同名软件设置（只读，可能共享）" ? "同名软件设置（只读，可能共享） · " : "") + szMatch.Groups[2].Value.Trim();
+                } else {
+                    row.Text = (tag == "同名软件设置（只读，可能共享）" ? "同名软件设置（只读，可能共享） · " : "") + rest;
+                }
+                return row;
+            }
+            var leadSizeMatch = System.Text.RegularExpressions.Regex.Match(trimmed,
+                @"^((?:约\s*)?\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|TB))\s{2,}(.+)$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (leadSizeMatch.Success) {
+                row.Size = leadSizeMatch.Groups[1].Value.Trim();
+                var rem = leadSizeMatch.Groups[2].Value.Split(new[] { "    " }, StringSplitOptions.RemoveEmptyEntries);
+                row.Text = string.Join("  ·  ", rem.Select(p => p.Trim()));
+                return row;
+            }
+            row.Text = trimmed;
+            return row;
+        }
+
+        static void ApplyBadgeStyle(SheetRow row, string tag) {
+            if (tag == "可清理" || tag == "可选缓存" || tag == "缓存") {
+                row.BadgeBg = "#E8F8F0"; row.BadgeInk = "#059669";
+            } else if (tag == "手动选择" || tag == "需确认" || tag == "已跳过") {
+                row.BadgeBg = "#FFF6E5"; row.BadgeInk = "#B45309";
+            } else if (tag == "卸载程序" || tag == "商店包") {
+                row.BadgeBg = "#E8F8F0"; row.BadgeInk = "#047857";
+            } else {
+                row.BadgeBg = "#F2F2F7"; row.BadgeInk = "#6E6E73";
+            }
+        }
+    }
+
     Window CreateSheet(string title, double width, double height, bool resizable) {
         var d = new Window {
             Owner = Window,
             Width = width,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ResizeMode = resizable ? ResizeMode.CanResize : ResizeMode.NoResize,
+            WindowStyle = WindowStyle.SingleBorderWindow,
             Title = title,
             Background = Color("#FFFFFF"),
             FontFamily = Window.FontFamily,
@@ -625,15 +778,84 @@ public partial class MainWindowController {
         };
         if (height > 0) d.Height = height;
         else d.SizeToContent = SizeToContent.Height;
+
+        var chrome = new WindowChrome {
+            CaptionHeight = 42,
+            ResizeBorderThickness = new Thickness(resizable ? 5 : 0),
+            GlassFrameThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            UseAeroCaptionButtons = false
+        };
+        WindowChrome.SetWindowChrome(d, chrome);
         return d;
     }
 
-    bool ShowListDialog(string title, string note, IEnumerable<string> lines, bool confirm, string confirmLabel = "确认永久删除") {
-        var d = CreateSheet(title, Math.Min(820, Window.ActualWidth - 48), Math.Min(540, Window.ActualHeight - 32), true);
-        d.MinWidth = 500; d.MinHeight = 300;
+    void SetSheetContent(Window d, string title, UIElement body) {
+        var outer = new DockPanel { Background = Color("#FFFFFF") };
+        var bar = new Border {
+            Background = Color("#FBFBFD"),
+            BorderBrush = Color("#E5E5EA"),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Height = 42,
+            Padding = new Thickness(16, 0, 16, 0)
+        };
+        var barGrid = new Grid();
+        var closeBtn = new Button {
+            Width = 12, Height = 12, Padding = new Thickness(0),
+            BorderThickness = new Thickness(0), Background = Brushes.Transparent,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "关闭", FocusVisualStyle = null, Cursor = Cursors.Hand
+        };
+        var tpl = new ControlTemplate(typeof(Button));
+        var g = new FrameworkElementFactory(typeof(Grid));
+        var el = new FrameworkElementFactory(typeof(Ellipse));
+        el.SetValue(Shape.FillProperty, Color("#FF5F57"));
+        el.SetValue(Shape.StrokeProperty, Color("#E0443E"));
+        el.SetValue(Shape.StrokeThicknessProperty, 0.7);
+        var xPath = new FrameworkElementFactory(typeof(WpfPath));
+        xPath.Name = "gx";
+        xPath.SetValue(UIElement.VisibilityProperty, Visibility.Collapsed);
+        xPath.SetValue(WpfPath.DataProperty, Geometry.Parse("M3.5,3.5 L8.5,8.5 M8.5,3.5 L3.5,8.5"));
+        xPath.SetValue(Shape.StrokeProperty, Color("#4D0000"));
+        xPath.SetValue(Shape.StrokeThicknessProperty, 1.3);
+        xPath.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);
+        xPath.SetValue(Shape.StrokeEndLineCapProperty, PenLineCap.Round);
+        g.AppendChild(el);
+        g.AppendChild(xPath);
+        tpl.VisualTree = g;
+        var trig = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        trig.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible, "gx"));
+        tpl.Triggers.Add(trig);
+        closeBtn.Template = tpl;
+        closeBtn.Click += (s, e) => d.Close();
+        WindowChrome.SetIsHitTestVisibleInChrome(closeBtn, true);
 
-        var root = new DockPanel { Margin = new Thickness(20) };
-        d.Content = root;
+        var titleText = new TextBlock {
+            Text = title,
+            FontSize = 13.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Color("#1D1D1F"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(34, 0, 34, 0)
+        };
+
+        barGrid.Children.Add(titleText);
+        barGrid.Children.Add(closeBtn);
+        bar.Child = barGrid;
+
+        DockPanel.SetDock(bar, Dock.Top);
+        outer.Children.Add(bar);
+        outer.Children.Add(body);
+        d.Content = outer;
+    }
+
+    bool ShowListDialog(string title, string note, IEnumerable<string> lines, bool confirm, string confirmLabel = "确认永久删除") {
+        var d = CreateSheet(title, Math.Min(820, Window.ActualWidth - 48), Math.Min(560, Window.ActualHeight - 32), true);
+        d.MinWidth = 520; d.MinHeight = 320;
+
+        var root = new DockPanel { Margin = new Thickness(20, 16, 20, 18) };
 
         var header = new Border {
             Background = Color("#F5F5F7"),
@@ -641,7 +863,7 @@ public partial class MainWindowController {
             Padding = new Thickness(14, 11, 14, 11),
             Margin = new Thickness(0, 0, 0, 12)
         };
-        header.Child = new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap, Foreground = Color("#1D1D1F"), LineHeight = 19 };
+        header.Child = new TextBlock { Text = note, TextWrapping = TextWrapping.Wrap, Foreground = Color("#1D1D1F"), FontSize = 12.5, LineHeight = 19 };
         DockPanel.SetDock(header, Dock.Top);
         root.Children.Add(header);
 
@@ -649,19 +871,24 @@ public partial class MainWindowController {
         DockPanel.SetDock(foot, Dock.Bottom);
         root.Children.Add(foot);
 
-        var cancelBtn = new Button { Content = confirm ? "取消" : "完成", IsCancel = true, IsDefault = true, Padding = new Thickness(18, 6.5, 18, 6.5) };
+        var cancelBtn = new Button {
+            Content = confirm ? "取消" : "完成",
+            IsCancel = true,
+            IsDefault = !confirm,
+            Padding = new Thickness(18, 6.5, 18, 6.5)
+        };
+        if (!confirm) cancelBtn.Style = (Style)Window.Resources["PrimaryBtn"];
         cancelBtn.Click += (s, e) => d.DialogResult = false;
         foot.Children.Add(cancelBtn);
 
         if (confirm) {
+            bool isGreenNext = confirmLabel == "核对可清理文件" || confirmLabel == "选择缓存";
             var okBtn = new Button {
                 Content = confirmLabel,
-                Background = Color("#FF3B30"),
-                BorderBrush = Color("#FF3B30"),
-                Foreground = Brushes.White,
-                FontWeight = FontWeights.SemiBold,
+                Style = (Style)Window.Resources[isGreenNext ? "PrimaryBtn" : "DangerBtn"],
                 Padding = new Thickness(18, 6.5, 18, 6.5),
-                Margin = new Thickness(10, 0, 0, 0)
+                Margin = new Thickness(10, 0, 0, 0),
+                IsDefault = true
             };
             okBtn.Click += (s, e) => d.DialogResult = true;
             foot.Children.Add(okBtn);
@@ -672,25 +899,30 @@ public partial class MainWindowController {
             BorderBrush = Color("#E5E5EA"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(9),
-            Padding = new Thickness(4)
+            Padding = new Thickness(2)
         };
-        box.Child = new ListBox {
+        var lb = new ListBox {
             ItemsSource = lines.ToList(),
+            ItemTemplate = BuildSheetRowTemplate(),
+            ItemContainerStyle = (Style)Window.Resources["ReadOnlySheetItem"],
+            FocusVisualStyle = null,
             BorderThickness = new Thickness(0),
             Background = Brushes.Transparent,
-            FontFamily = new FontFamily("Consolas, Microsoft YaHei UI"),
-            FontSize = 12
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
+        ScrollViewer.SetHorizontalScrollBarVisibility(lb, ScrollBarVisibility.Disabled);
+        VirtualizingStackPanel.SetVirtualizationMode(lb, VirtualizationMode.Recycling);
+        box.Child = lb;
         root.Children.Add(box);
 
+        SetSheetContent(d, title, root);
         return d.ShowDialog() == true;
     }
 
     void ShowInfoDialog(string title, string message) {
         var d = CreateSheet(title, 440, 0, false);
-        var stack = new StackPanel { Margin = new Thickness(22) };
-        stack.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Color("#1D1D1F"), Margin = new Thickness(0, 0, 0, 8) });
-        stack.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Foreground = Color("#6E6E73"), LineHeight = 19, Margin = new Thickness(0, 0, 0, 18) });
+        var stack = new StackPanel { Margin = new Thickness(22, 18, 22, 20) };
+        stack.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Foreground = Color("#3A3A3C"), FontSize = 13, LineHeight = 20, Margin = new Thickness(0, 0, 0, 18) });
         var ok = new Button {
             Content = "好",
             Style = (Style)Window.Resources["PrimaryBtn"],
@@ -701,13 +933,13 @@ public partial class MainWindowController {
         };
         ok.Click += (s, e) => d.Close();
         stack.Children.Add(ok);
-        d.Content = stack;
+        SetSheetContent(d, title, stack);
         d.ShowDialog();
     }
 
     void ShowReportDialog(CleanResult res) {
         var d = CreateSheet("清理完成", 500, 0, false);
-        var root = new StackPanel { Margin = new Thickness(22) };
+        var root = new StackPanel { Margin = new Thickness(22, 18, 22, 20) };
 
         var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 16) };
         var badge = new Border {
@@ -750,7 +982,7 @@ public partial class MainWindowController {
         };
         ok.Click += (s, e) => d.Close();
         root.Children.Add(ok);
-        d.Content = root;
+        SetSheetContent(d, "清理完成", root);
         d.ShowDialog();
     }
 
@@ -772,19 +1004,28 @@ public partial class MainWindowController {
 
     void Clean() {
         if (!ready) return;
-        if (page != 0 || trashFilter>=4) { trashFilter=0; StyleFilterChips(); Navigate(0, Scanner.Root); return; }
+        if (page != 0 || trashFilter==5) { trashFilter=0; StyleFilterChips(); Navigate(0, Scanner.Root); return; }
 
         var picked = Picked();
-        CleanPicked(picked);
+        CleanPicked(picked,view.Where(x=>x.ManualMarked).ToList(),view.Count(e=>e.CheckedBytes>0 || e.ManualMarked));
     }
-    async void CleanPicked(List<Entry> picked) {
-        if (picked.Count == 0) return;
+    async void CleanPicked(List<Entry> picked,List<Entry> explicitPaths=null,int locationCount=0) {
+        if(explicitPaths==null)explicitPaths=new List<Entry>();
+        if (picked.Count == 0 && explicitPaths.Count==0) return;
+        var extra=explicitPaths.Where(x=>x.ManualMarked).SelectMany(x=>scan.ManualList(x).Select(f=>new{Row=x,File=f})).ToList();
+        if(extra.Count>0){
+            string warning="你勾选了 "+explicitPaths.Count+" 个需确认的位置，共 "+extra.Count+" 个文件（"+Entry.Format(extra.Sum(i=>i.File.Size))+"）。"+
+                "这些文件可能包含个人数据或软件资源。删除可能造成数据丢失或应用损坏。请先关闭相关软件，核对清单后再继续。";
+            if(!ShowListDialog("核对手动选择的路径",warning,explicitPaths.Select(x=>x.OwnerLabel+"    "+x.Path+"    "+x.PathSize),true,"已了解风险，核对文件"))return;
+        }
 
         var list = picked.SelectMany(x => new[] { "▶ " + x.Name + "    (" + x.Display + ")    " + x.Caption }
             .Concat(x.Rule.Files.Select(f => "    " + f.Info)));
-        string msg = "共选中 " + picked.Count + " 项，" + picked.Sum(x => x.Rule.Files.Count).ToString("N0") +
-            " 个文件，预计释放 " + Entry.Format(picked.Sum(x => x.Size)) +
+        list=extra.Select(i=>"需确认    "+i.File.DisplaySize+"    "+i.File.Full).Concat(list);
+        string msg = "共选中 " + (locationCount>0?locationCount:picked.Count) + " 项，" + (picked.Sum(x => x.Rule.Files.Count)+extra.Count).ToString("N0") +
+            " 个文件，预计释放 " + Entry.Format(picked.Sum(x => x.Size)+extra.Sum(i=>i.File.Size)) +
             "。\n文件将永久删除，请确认已关闭相关应用并核对以下清单：";
+        if(picked.Any(e=>e.Rule.TempFiles!=null))msg="包含用户 Temp 中的近期文件和安装程序。请先保存工作并退出安装程序。\n"+msg;
         if (!ShowListDialog("确认永久删除", msg, list, true)) return;
 
         Lock(true);
@@ -801,6 +1042,11 @@ public partial class MainWindowController {
         long sum = 0;
         try {
             await Task.Run(() => {
+                foreach(var i in extra){
+                    string why;
+                    if(Cleaner.RemoveManual(scan,i.Row,i.File,out why)){done++;sum+=i.File.Size;}
+                    else {lastSkipped[i.File.Full]=why;skip++;}
+                }
                 foreach (var item in picked) {
                     foreach (var file in item.Rule.Files) {
                         string reason;

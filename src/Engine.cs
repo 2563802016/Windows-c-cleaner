@@ -17,6 +17,7 @@ public partial class Scanner {
     static readonly string Local = Known(Environment.SpecialFolder.LocalApplicationData);
     static readonly string Roam = Known(Environment.SpecialFolder.ApplicationData);
     static readonly string Shared = Known(Environment.SpecialFolder.CommonApplicationData);
+    static readonly HashSet<string> UserTemps=new HashSet<string>(TemporaryRoots(),CI);
     static readonly string[] bases = { Local, Roam, User + @"\AppData\LocalLow", Shared, Local + @"\Packages", Local + @"\Microsoft", Roam + @"\Microsoft" };
     static readonly string[] programs = { Known(Environment.SpecialFolder.ProgramFiles), Known(Environment.SpecialFolder.ProgramFilesX86), Local + @"\Programs" };
 
@@ -45,9 +46,9 @@ public partial class Scanner {
     }
 
     public void Configure() {
-        foreach(var root in TemporaryRoots()) {
+        foreach(var root in UserTemps) {
             Add(root,"临时文件","临时文件","包含子目录。保留最近七天、程序、个人资料、项目和占用中的文件。",0,7,
-                @"^(?:[^\\]+\\)*[^\\]+\.(?:tmp|temp|etl|log|dmp|cache|blob)$",true);
+                @"^(?:[^\\]+\\)*[^\\]+\.(?:tmp|temp|etl|dmp|cache|blob)$",true);
             if(Rules.ContainsKey(root))Rules[root].TempTree=true;
         }
         Add(Local + @"\CrashDumps", "应用崩溃转储", "错误转储", "排查崩溃时可能需要保留。", 7, 14, @"^[^\\]+\.dmp$");
@@ -55,7 +56,7 @@ public partial class Scanner {
     }
 
     // Recognize a format and a bounded location, never a vendor or an arbitrary folder named Cache.
-    static readonly Regex CacheLeaf = new Regex(@"\\(?:Cache|Code Cache|GPUCache|ShaderCache|GrShaderCache|GraphiteDawnCache|DawnCache|DXCache|GLCache|VkCache|Logs?|entries|content-v2|http-v2)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex CacheLeaf = new Regex(@"\\(?:Cache|Code Cache|GPUCache|ShaderCache|GrShaderCache|GraphiteDawnCache|DawnCache|DXCache|GLCache|VkCache|entries|content-v2|http-v2)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     internal static Rule Recognize(string dir, string home) {
         if (string.IsNullOrEmpty(home) || !home.StartsWith(Root,StringComparison.OrdinalIgnoreCase) ||
             !dir.StartsWith(home + @"\",StringComparison.OrdinalIgnoreCase)) return null;
@@ -80,9 +81,6 @@ public partial class Scanner {
             pattern=@"^(?:[a-f0-9]\\){5}[a-f0-9]{56}(?:\.body)?$"; why="重新安装依赖时可能需要联网。";
         } else if (owner<0 || owner>1 || (owner==1 && !profile && !CI.Equals(parts[n-2],"User Data"))) {
             return null;
-        } else if (leaf=="log" || leaf=="logs") {
-            kind="诊断日志"; days=30; style=3; why="排查故障时请保留。";
-            pattern=@"^(?:debug|error|main|renderer|trace|app|crash|update)[-_.0-9]*\.log(?:\.\d+)?$";
         } else if (leaf=="dxcache" || leaf=="glcache" || leaf=="vkcache") {
             kind="着色器缓存"; style=6; why="下次运行时可能短暂卡顿。";
             pattern=@"^[a-f0-9]{8,64}\.(?:nvph|dxcache|glcache|bin|toc)$";
@@ -138,8 +136,11 @@ public partial class Scanner {
         cancel = token;
         Configure();
         Walk(Root, null);
+        IndexTempFiles();
         Inventory();
         DiscoverFormats();
+        Current="识别应用缓存与诊断日志";
+        IndexCaches();
         Current="核对缓存文件的读取状态";
         CheckCandidates();
         foreach (var rule in Rules.Values.Concat(Recent.Values)) {
@@ -150,7 +151,6 @@ public partial class Scanner {
         }
         AddProtectedEntries();
         BuildReview();
-        IndexCaches();
         BuildGroups();
         IndexManual();
         foreach (var page in Pages) {
