@@ -41,13 +41,17 @@ $sources = @(
 
 $manifest = Join-Path $PSScriptRoot 'App.manifest'
 $xaml = Join-Path $PSScriptRoot 'MainWindow.xaml'
+$appPng = Join-Path (Split-Path -Parent $PSScriptRoot) 'docs\icon.png'
 
 Write-Host '  [2/3] compiling CleanC (x64 WPF)...' -ForegroundColor Cyan
+$resArgs = @("/resource:$xaml,MainWindow.xaml")
+if (Test-Path $appPng) { $resArgs += "/resource:$appPng,AppIcon.png" }
+
 & $csc /nologo /optimize+ /platform:x64 /target:winexe `
     "/out:$OutFile" `
     "/win32icon:$ico" `
     "/win32manifest:$manifest" `
-    "/resource:$xaml,MainWindow.xaml" `
+    @resArgs `
     "/r:$fx\System.Xaml.dll" `
     @refs `
     @sources

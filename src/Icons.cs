@@ -103,31 +103,31 @@ public static class Icons {
         }
     }
 
-    // Harmonized Stylish Emerald / Mint / Botanical Accent Colors
+    // Crisp jewel-tone icon badge tints on pure white surface (no foggy green wash)
     static readonly string[] Tints = {
-        "#DCFCE7", // 0 Temp: Mint Ice
-        "#CCFBF1", // 1 Web: Seafoam Teal
-        "#ECFCCB", // 2 Code: Sage Lime
-        "#FEF3C7", // 3 Logs: Warm Champagne
-        "#D1FAE5", // 4 Apps: Jade Mist
-        "#E6F4EA", // 5 Folder: Soft Forest
-        "#E0F2FE", // 6 GPU/AppData: Glacial Mint
-        "#FFE4E6", // 7 Dumps: Soft Rose
-        "#E9EFEA", // 8 Protected: Mineral Sage
-        "#FEF9C3"  // 9 Large File: Pale Sun
+        "#ECFDF5", // 0 Temp: Crisp Mint
+        "#EFF6FF", // 1 Web: Crisp Sky
+        "#F0FDFA", // 2 Code: Seafoam Teal
+        "#FEF3C7", // 3 Logs: Warm Amber
+        "#EEF2FF", // 4 Apps: Crisp Indigo
+        "#F1F5F9", // 5 Folder: Cool Slate
+        "#ECFEFF", // 6 GPU/AppData: Crisp Cyan
+        "#FFF1F2", // 7 Dumps: Crisp Rose
+        "#F3F4F6", // 8 Protected: Neutral Graphite
+        "#FFFBEB"  // 9 Large File: Warm Gold
     };
 
     static readonly string[] Inks = {
         "#059669", // 0 Temp: Emerald
-        "#0F766E", // 1 Web: Deep Teal
-        "#4D7C0F", // 2 Code: Olive Moss
-        "#B45309", // 3 Logs: Warm Ochre
-        "#047857", // 4 Apps: Deep Emerald
-        "#15803D", // 5 Folder: Pine Green
-        "#0369A1", // 6 GPU/AppData: Cool Slate Blue
-        "#BE123C", // 7 Dumps: Crimson
-        "#475E52", // 8 Protected: Slate Pine
-        "#A16207"  // 9 Large File: Bronze
+        "#2563EB", // 1 Web: Royal Blue
+        "#0D9488", // 2 Code: Teal
+        "#D97706", // 3 Logs: Amber
+        "#4F46E5", // 4 Apps: Indigo
+        "#475569", // 5 Folder: Slate
+        "#0891B2", // 6 GPU/AppData: Cyan
+        "#E11D48", // 7 Dumps: Rose
+        "#4B5563", // 8 Protected: Graphite
+        "#B45309"  // 9 Large File: Ochre
     };
 
     public static string GetTint(int style) {

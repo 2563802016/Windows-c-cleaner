@@ -76,12 +76,12 @@ public class Entry : INotifyPropertyChanged {
     public string AdviceInk {
         get {
             switch (Advice) {
-                case "推荐清理": return "#047857";
+                case "推荐清理": return "#059669";
                 case "可选清理": return "#B45309";
-                case "按需卸载": return "#0F766E";
-                case "勿动保护": return "#475E52";
-                case "建议保留": return "#52665B";
-                default: return "#9A570B";
+                case "按需卸载": return "#2563EB";
+                case "勿动保护": return "#4B5563";
+                case "建议保留": return "#475569";
+                default: return "#B45309";
             }
         }
     }
@@ -89,11 +89,11 @@ public class Entry : INotifyPropertyChanged {
     public string AdviceBg {
         get {
             switch (Advice) {
-                case "推荐清理": return "#DCFCE7";
+                case "推荐清理": return "#ECFDF5";
                 case "可选清理": return "#FEF3C7";
-                case "按需卸载": return "#CCFBF1";
-                case "勿动保护": return "#E8EFEA";
-                case "建议保留": return "#EEF2EF";
+                case "按需卸载": return "#EFF6FF";
+                case "勿动保护": return "#F3F4F6";
+                case "建议保留": return "#F1F5F9";
                 default: return "#FEF3C7";
             }
         }

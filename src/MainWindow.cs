@@ -12,6 +12,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -75,7 +76,16 @@ public class MainWindowController {
     }
 
     void AssignChromeIcons() {
-        Find<WpfPath>("BrandIcon").Data = Icons.BrandBroom;
+        try {
+            using (var iconStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("AppIcon.png")) {
+                if (iconStream != null) {
+                    var decoder = BitmapDecoder.Create(iconStream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                    var frame = decoder.Frames[0];
+                    Find<Image>("BrandImg").Source = frame;
+                    Window.Icon = frame;
+                }
+            }
+        } catch { }
         Find<WpfPath>("ExportIcon").Data = Icons.ExportCsv;
         Find<WpfPath>("RefreshIcon").Data = Icons.Refresh;
         Find<WpfPath>("RailShieldIcon").Data = Icons.Shield;
@@ -97,14 +107,14 @@ public class MainWindowController {
             int index = i;
             var icon = new WpfPath {
                 Width = 15, Height = 15, Stretch = Stretch.Uniform,
-                Data = iconGeoms[i], Fill = Color("#5A7867"),
+                Data = iconGeoms[i], Fill = Color("#64748B"),
                 Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center
             };
             var label = new TextBlock {
                 Text = Titles[i], VerticalAlignment = VerticalAlignment.Center, FontSize = 13
             };
             var count = new TextBlock {
-                Text = "", FontSize = 11, Foreground = Color("#6E8B7A"),
+                Text = "", FontSize = 11, Foreground = Color("#94A3B8"),
                 VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right
             };
             DockPanel.SetDock(count, Dock.Right);
@@ -134,7 +144,7 @@ public class MainWindowController {
             int idx = i;
             var chip = new Button {
                 Content = FilterLabels[i],
-                Padding = new Thickness(10, 4, 10, 4),
+                Padding = new Thickness(11, 4, 11, 4),
                 Margin = new Thickness(0, 0, 6, 0),
                 FontSize = 11.5,
                 Cursor = Cursors.Hand
@@ -153,9 +163,9 @@ public class MainWindowController {
     void StyleFilterChips() {
         for (int i = 0; i < chipButtons.Length; i++) {
             bool active = (i == trashFilter);
-            chipButtons[i].Background = active ? Color("#DCFCE7") : Color("#F2F7F4");
-            chipButtons[i].BorderBrush = active ? Color("#86EFAC") : Color("#DFEAE3");
-            chipButtons[i].Foreground = active ? Color("#047857") : Color("#4A6857");
+            chipButtons[i].Background = active ? Color("#059669") : Color("#F1F5F9");
+            chipButtons[i].BorderBrush = active ? Color("#059669") : Color("#E2E8F0");
+            chipButtons[i].Foreground = active ? Brushes.White : Color("#475569");
             chipButtons[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
     }
@@ -351,11 +361,11 @@ public class MainWindowController {
 
         for (int i = 0; i < navButtons.Length; i++) {
             bool active = (i == page);
-            navButtons[i].Background = active ? Color("#E2F7EC") : Brushes.Transparent;
-            navButtons[i].Foreground = Color(active ? "#047857" : "#355041");
+            navButtons[i].Background = active ? Color("#ECFDF5") : Brushes.Transparent;
+            navButtons[i].Foreground = Color(active ? "#065F46" : "#475569");
             navButtons[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
-            navIcons[i].Fill = Color(active ? "#059669" : "#627C6D");
-            navCounts[i].Foreground = Color(active ? "#059669" : "#738E7E");
+            navIcons[i].Fill = Color(active ? "#059669" : "#64748B");
+            navCounts[i].Foreground = Color(active ? "#059669" : "#94A3B8");
         }
 
         Show("FilterChips", page == 0);
@@ -523,10 +533,10 @@ public class MainWindowController {
             MinHeight = 320,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Title = title,
-            Background = Color("#F3F7F4"),
+            Background = Color("#F6F8FA"),
             FontFamily = Window.FontFamily,
             FontSize = 13,
-            Foreground = Color("#0F2419"),
+            Foreground = Color("#0F172A"),
             Resources = Window.Resources
         };
 
@@ -535,7 +545,7 @@ public class MainWindowController {
 
         var header = new Border {
             Background = Color("#FFFFFF"),
-            BorderBrush = Color(confirm ? "#FDE68A" : "#DCE8E0"),
+            BorderBrush = Color(confirm ? "#FDE68A" : "#E5E7EB"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(16, 12, 16, 12),
@@ -544,7 +554,7 @@ public class MainWindowController {
         header.Child = new TextBlock {
             Text = note,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Color("#1E3A2A"),
+            Foreground = Color("#334155"),
             LineHeight = 20
         };
         DockPanel.SetDock(header, Dock.Top);
@@ -578,7 +588,7 @@ public class MainWindowController {
 
         var box = new Border {
             Background = Color("#FFFFFF"),
-            BorderBrush = Color("#DCE8E0"),
+            BorderBrush = Color("#E5E7EB"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(4)
@@ -603,17 +613,17 @@ public class MainWindowController {
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ResizeMode = ResizeMode.NoResize,
             Title = title,
-            Background = Color("#F3F7F4"),
+            Background = Color("#F6F8FA"),
             FontFamily = Window.FontFamily,
             FontSize = 13,
-            Foreground = Color("#0F2419"),
+            Foreground = Color("#0F172A"),
             Resources = Window.Resources
         };
         var stack = new StackPanel { Margin = new Thickness(22) };
         stack.Children.Add(new TextBlock {
             Text = message,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Color("#1E3A2A"),
+            Foreground = Color("#334155"),
             LineHeight = 20,
             Margin = new Thickness(0, 0, 0, 18)
         });
@@ -639,23 +649,23 @@ public class MainWindowController {
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ResizeMode = ResizeMode.NoResize,
             Title = "清理完成",
-            Background = Color("#F3F7F4"),
+            Background = Color("#F6F8FA"),
             FontFamily = Window.FontFamily,
             FontSize = 13,
-            Foreground = Color("#0F2419"),
+            Foreground = Color("#0F172A"),
             Resources = Window.Resources
         };
         var root = new StackPanel { Margin = new Thickness(24) };
 
         var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 16) };
         var badge = new Border {
-            Width = 38, Height = 38, CornerRadius = new CornerRadius(11), Background = Color("#DCFCE7"),
+            Width = 38, Height = 38, CornerRadius = new CornerRadius(11), Background = Color("#ECFDF5"),
             Child = new WpfPath { Width = 19, Height = 19, Stretch = Stretch.Uniform, Data = Icons.Shield, Fill = Color("#059669") }
         };
         head.Children.Add(badge);
         var titles = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        titles.Children.Add(new TextBlock { Text = "本轮清理已完成", FontSize = 17, FontWeight = FontWeights.Bold, Foreground = Color("#0F2419") });
-        titles.Children.Add(new TextBlock { Text = "即将自动重新扫描 C 盘最新空间状态", FontSize = 12, Foreground = Color("#627C6D"), Margin = new Thickness(0, 2, 0, 0) });
+        titles.Children.Add(new TextBlock { Text = "本轮清理已完成", FontSize = 17, FontWeight = FontWeights.Bold, Foreground = Color("#0F172A") });
+        titles.Children.Add(new TextBlock { Text = "即将自动重新扫描 C 盘最新空间状态", FontSize = 12, Foreground = Color("#64748B"), Margin = new Thickness(0, 2, 0, 0) });
         head.Children.Add(titles);
         root.Children.Add(head);
 
@@ -664,15 +674,15 @@ public class MainWindowController {
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition());
 
-        AddReportCard(grid, 0, "已删除文件", res.DeletedCount.ToString("N0") + " 个", "跳过 " + res.SkippedCount + " 个", "#0F2419");
+        AddReportCard(grid, 0, "已删除文件", res.DeletedCount.ToString("N0") + " 个", "跳过 " + res.SkippedCount + " 个", "#0F172A");
         AddReportCard(grid, 1, "文件大小合计", Entry.Format(res.DeletedBytes), "已通过句柄校验", "#059669");
         string deltaText = res.NetChange >= 0 ? ("+" + Entry.Format(res.NetChange)) : ("-" + Entry.Format(-res.NetChange));
-        AddReportCard(grid, 2, "C 盘净变化", deltaText, "可用 " + Entry.Format(res.FreeAfter), "#0F766E");
+        AddReportCard(grid, 2, "C 盘净变化", deltaText, "可用 " + Entry.Format(res.FreeAfter), "#0D9488");
         root.Children.Add(grid);
 
         root.Children.Add(new TextBlock {
             Text = "注：若清理期间系统或浏览器仍在后台写入，磁盘净变化与文件大小合计可能略有差异。",
-            TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Foreground = Color("#627C6D"), Margin = new Thickness(0, 0, 0, 18)
+            TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Foreground = Color("#64748B"), Margin = new Thickness(0, 0, 0, 18)
         });
 
         var ok = new Button {
@@ -690,16 +700,16 @@ public class MainWindowController {
     void AddReportCard(Grid grid, int col, string label, string val, string sub, string valHex) {
         var b = new Border {
             Background = Color("#FFFFFF"),
-            BorderBrush = Color("#DCE8E0"),
+            BorderBrush = Color("#E5E7EB"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(12, 10, 12, 10),
             Margin = new Thickness(col == 0 ? 0 : 6, 0, col == 2 ? 0 : 6, 0)
         };
         var s = new StackPanel();
-        s.Children.Add(new TextBlock { Text = label, FontSize = 11.5, Foreground = Color("#627C6D") });
+        s.Children.Add(new TextBlock { Text = label, FontSize = 11.5, Foreground = Color("#64748B") });
         s.Children.Add(new TextBlock { Text = val, FontSize = 17, FontWeight = FontWeights.Bold, Foreground = Color(valHex), Margin = new Thickness(0, 4, 0, 2) });
-        s.Children.Add(new TextBlock { Text = sub, FontSize = 11, Foreground = Color("#738E7E") });
+        s.Children.Add(new TextBlock { Text = sub, FontSize = 11, Foreground = Color("#94A3B8") });
         b.Child = s;
         Grid.SetColumn(b, col);
         grid.Children.Add(b);
@@ -780,12 +790,12 @@ public class MainWindowController {
         if (hi <= lo || width < 4 || height < 4) return;
         if (hi - lo == 1) {
             var entry = a[lo];
-            // Stylish Botanical Green / Emerald / Jade / Teal spectrum
+            // Bright, modern, breathable Emerald-centric Treemap palette
             var colors = new[] {
-                "#059669", "#0D9488", "#16A34A", "#047857",
-                "#10B981", "#0F766E", "#15803D", "#065F46", "#22C55E"
+                "#10B981", "#0EA5E9", "#14B8A6", "#6366F1",
+                "#22C55E", "#06B6D4", "#059669", "#3B82F6", "#64748B"
             };
-            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 4, 8, 4) };
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 6, 10, 6) };
             if (width > 42 && height > 24) {
                 stack.Children.Add(new TextBlock {
                     Text = entry.Name,
@@ -798,7 +808,8 @@ public class MainWindowController {
             if (width > 68 && height > 52) {
                 stack.Children.Add(new TextBlock {
                     Text = entry.Display,
-                    Foreground = Color("#D1FAE5"),
+                    Foreground = Color("#F8FAFC"),
+                    Opacity = 0.9,
                     FontSize = 12,
                     Margin = new Thickness(0, 3, 0, 0)
                 });
@@ -806,9 +817,9 @@ public class MainWindowController {
             var baseBrush = Color(colors[lo % colors.Length]);
             var tile = new Border {
                 Child = stack,
-                Width = Math.Max(1, width - 3),
-                Height = Math.Max(1, height - 3),
-                CornerRadius = new CornerRadius(8),
+                Width = Math.Max(1, width - 4),
+                Height = Math.Max(1, height - 4),
+                CornerRadius = new CornerRadius(9),
                 Background = baseBrush,
                 ToolTip = entry.Path + "\n" + entry.Display,
                 Cursor = Cursors.Hand

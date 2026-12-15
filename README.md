@@ -4,7 +4,7 @@
 
 **只读分析 C 盘空间，按风险分级透明展示，逐文件独占句柄核验后再清理。**
 
-基于 C# + WPF 构建的轻量单文件桌面工具（内置 `.NET Framework 4.8` 编译，零第三方依赖），无需安装服务、不驻留后台、不修改注册表。全套界面与矢量图标采用清新时尚的**翡翠绿（Emerald Mist）**视觉体系重构。
+基于 C# + WPF 构建的轻量单文件桌面工具（内置 `.NET Framework 4.8` 编译，零第三方依赖），无需安装服务、不驻留后台、不修改注册表。界面采用**纯白通透卡片 + 冷静石板灰文字 + 翡翠绿（Emerald）主题强调色**，全套矢量图标与 3D 玻璃质感应用图标完全重制。
 
 <br clear="left">
 
@@ -49,7 +49,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1
 
 ### 重新生成图标
 
-项目图标由纯 GDI+ 矢量脚本构建，不依赖外部字体或素材包：
+应用图标由 [master.png](icon/master.png) 经超采样圆角矩形（Squircle）遮罩与双立方下采样生成，不依赖外部字体：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File icon\make-icon.ps1 -Preview
@@ -64,17 +64,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File icon\make-icon.ps1 -Preview
 ```text
 ├── src\
 │   ├── Program.cs         应用入口
-│   ├── MainWindow.xaml    现代翡翠绿主题 WPF 界面布局
+│   ├── MainWindow.xaml    清爽纯白 + 翡翠绿主题 WPF 界面布局
 │   ├── MainWindow.cs      交互逻辑、Treemap 绘制与自定义弹窗
 │   ├── Engine.cs          只读空间扫描器、清理规则与保护清单
 │   ├── Cleaner.cs         独占句柄安全清理、日志与 CSV 导出
 │   ├── Models.cs          数据模型与响应式绑定属性
-│   ├── Icons.cs           全套自定义 WPF 矢量图标与绿系配色表
+│   ├── Icons.cs           全套自定义 WPF 矢量图标与现代配色表
 │   ├── App.manifest       Per-Monitor V2 高分屏清单
-│   ├── CleanC.ico         多尺寸翡翠绿应用图标
+│   ├── CleanC.ico         多尺寸 3D 玻璃质感绿色应用图标
 │   └── build.ps1          零依赖一键构建脚本
 ├── icon\
-│   └── make-icon.ps1      纯 GDI+ 绿色图标生成器
+│   ├── master.png         高分辨率 3D 玻璃翡翠绿原图
+│   └── make-icon.ps1      圆角超采样图标生成器
 ├── tests\
 │   ├── SafetyTests.cs     核心删除安全边界单元测试
 │   └── run-tests.ps1      测试运行脚本
