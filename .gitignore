@@ -1,0 +1,12 @@
+# build outputs & logs
+*.exe
+*.log
+CleanC.log
+logs/
+
+# icon preview renders
+icon/preview/
+
+__pycache__/
+*.pyc
+scripts/

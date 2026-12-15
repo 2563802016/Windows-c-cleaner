@@ -1,0 +1,90 @@
+<img src="docs/icon.png" width="92" align="left" hspace="14" vspace="4">
+
+# CleanC · 绿境 C 盘空间清理助手
+
+**只读分析 C 盘空间，按风险分级透明展示，逐文件独占句柄核验后再清理。**
+
+基于 C# + WPF 构建的轻量单文件桌面工具（内置 `.NET Framework 4.8` 编译，零第三方依赖），无需安装服务、不驻留后台、不修改注册表。全套界面与矢量图标采用清新时尚的**翡翠绿（Emerald Mist）**视觉体系重构。
+
+<br clear="left">
+
+---
+
+<p align="center">
+  <img src="docs/preview.png" width="840" alt="CleanC 绿境界面预览">
+</p>
+
+## 核心特性
+
+- **7 大空间分析视图**：
+  - **垃圾清理**：按过期天数与精准文件名规则匹配临时文件、浏览器/Electron 应用缓存、GPU 着色器缓存、pip/npm/uv 下载缓存与诊断日志，支持筛选芯片（`全部 / 推荐清理 / 可选清理 / 勿动保护`）。
+  - **已装软件**：聚合卸载登记、商店应用与常见程序目录，提供系统设置快捷入口。
+  - **应用数据**：透视 `AppData`（Local / Roaming / LocalLow / ProgramData）占用，提示聊天记录、配置与存档风险。
+  - **大文件**：快速定位 C 盘 `>= 100 MB` 的单文件。
+  - **个人目录**：汇总桌面、下载、文档、图片、视频等用户目录容量分布。
+  - **目录浏览**：支持双击下钻与逐级返回的可读目录浏览器。
+  - **空间地图**：绿系自适应矩形树图（Treemap），按占用面积直观展示目录比例并支持点击下钻。
+- **分级处理建议与勿动保护**：
+  - **推荐清理（翠绿）**：如 7 天前的浏览器缓存、14 天前的用户临时 `.tmp`，默认勾选、自动重建零风险。
+  - **可选清理（琥珀）**：日志、包管理器下载缓存、崩溃转储等，默认不勾选，由用户自主判断。
+  - **勿动保护（灰绿锁定）**：主动列出 `C:\Windows\Installer`、`Windows Defender`、AI 工具配置与运行时、微信本地数据等关键目录并说明原因，彻底禁止勾选与删除。
+- **严格的文件删除安全边界**：
+  - **无需 UAC 强制提权**：双击即可直接只读扫描，不触碰 `Windows`、`WinSxS`、`WindowsApps` 等受保护系统区域。
+  - **逐文件独占句柄核验**：清理前仅允许白名单路径（`LocalAppData` / `RoamingAppData` / `C:\ProgramData\LGHUB\cache`），拒绝系统属性、只读、离线、重解析点（软链/目录联接）、多硬链接（`Links != 1`）、被占用文件及受保护扩展名，并以 `GetFinalPathNameByHandle` 核对最终真实路径、大小与时间戳后执行删除。
+  - **净释放统计与 CSV 导出**：清理前后对比 C 盘真实可用空间变化；支持一键导出 UTF-8 BOM 编码 CSV 报表（Excel 打开无乱码）。
+
+---
+
+## 从源码构建与测试
+
+系统环境要求：64 位 Windows 10 / 11（自带 `.NET Framework 4.8` 与 PowerShell 5.1，无需额外安装 SDK）。
+
+```powershell
+# 1. 编译生成单文件 CleanC.exe（位于仓库根目录）
+powershell -NoProfile -ExecutionPolicy Bypass -File src\build.ps1
+
+# 2. 运行安全边界单元测试（路径白名单、硬链接、独占锁、保护项与 CSV 导出校验）
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1
+```
+
+### 重新生成图标
+
+项目图标由纯 GDI+ 矢量脚本构建，不依赖外部字体或素材包：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File icon\make-icon.ps1 -Preview
+```
+
+脚本会生成包含 9 个标准尺寸（16～256 px）的 `src\CleanC.ico` 以及 `docs\icon.png`。
+
+---
+
+## 项目结构
+
+```text
+├── src\
+│   ├── Program.cs         应用入口
+│   ├── MainWindow.xaml    现代翡翠绿主题 WPF 界面布局
+│   ├── MainWindow.cs      交互逻辑、Treemap 绘制与自定义弹窗
+│   ├── Engine.cs          只读空间扫描器、清理规则与保护清单
+│   ├── Cleaner.cs         独占句柄安全清理、日志与 CSV 导出
+│   ├── Models.cs          数据模型与响应式绑定属性
+│   ├── Icons.cs           全套自定义 WPF 矢量图标与绿系配色表
+│   ├── App.manifest       Per-Monitor V2 高分屏清单
+│   ├── CleanC.ico         多尺寸翡翠绿应用图标
+│   └── build.ps1          零依赖一键构建脚本
+├── icon\
+│   └── make-icon.ps1      纯 GDI+ 绿色图标生成器
+├── tests\
+│   ├── SafetyTests.cs     核心删除安全边界单元测试
+│   └── run-tests.ps1      测试运行脚本
+├── docs\
+│   ├── icon.png           应用图标预览
+│   └── preview.png        重构后界面实机渲染预览
+├── 使用说明.txt            面向最终用户的使用指南
+└── LICENSE                MIT 开源协议
+```
+
+## 许可
+
+[MIT](LICENSE)
