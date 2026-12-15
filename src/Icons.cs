@@ -75,31 +75,31 @@ public static class Icons {
         }
     }
 
-    // Restrained Minimalist Palette: Crisp Emerald + Neutral Slate (zero rainbow clutter)
+    // Apple HIG Neutral + Crisp Emerald Icon Badge Palette
     static readonly string[] Tints = {
-        "#ECFDF5", // 0 Temp: Emerald Mint
-        "#ECFDF5", // 1 Web: Emerald Mint
-        "#F3F4F6", // 2 Code: Neutral Slate
-        "#F3F4F6", // 3 Logs: Neutral Slate
-        "#F3F4F6", // 4 Apps: Neutral Slate
-        "#F3F4F6", // 5 Folder: Neutral Slate
-        "#F3F4F6", // 6 GPU/AppData: Neutral Slate
-        "#FEF2F2", // 7 Dumps: Subtle Coral
-        "#F3F4F6", // 8 Protected: Neutral Slate
-        "#F3F4F6"  // 9 Large File: Neutral Slate
+        "#E8F8F0", // 0 Temp: Apple Mint Tint
+        "#E8F8F0", // 1 Web: Apple Mint Tint
+        "#F2F2F7", // 2 Code: Apple System Gray 6
+        "#F2F2F7", // 3 Logs: Apple System Gray 6
+        "#F2F2F7", // 4 Apps: Apple System Gray 6
+        "#F2F2F7", // 5 Folder: Apple System Gray 6
+        "#F2F2F7", // 6 GPU/AppData: Apple System Gray 6
+        "#FFECEB", // 7 Dumps: Apple Soft Red Tint
+        "#F2F2F7", // 8 Protected: Apple System Gray 6
+        "#F2F2F7"  // 9 Large File: Apple System Gray 6
     };
 
     static readonly string[] Inks = {
         "#059669", // 0 Temp: Emerald
         "#059669", // 1 Web: Emerald
-        "#334155", // 2 Code: Deep Slate
-        "#475569", // 3 Logs: Cool Slate
-        "#1E293B", // 4 Apps: Charcoal Slate
-        "#334155", // 5 Folder: Deep Slate
+        "#1D1D1F", // 2 Code: Apple Label
+        "#6E6E73", // 3 Logs: Apple Secondary
+        "#1D1D1F", // 4 Apps: Apple Label
+        "#1D1D1F", // 5 Folder: Apple Label
         "#0F766E", // 6 GPU/AppData: Deep Teal
-        "#DC2626", // 7 Dumps: Coral Red
-        "#64748B", // 8 Protected: Slate
-        "#334155"  // 9 Large File: Deep Slate
+        "#D70015", // 7 Dumps: Apple System Red
+        "#86868B", // 8 Protected: Apple Tertiary
+        "#1D1D1F"  // 9 Large File: Apple Label
     };
 
     public static string GetTint(int style) {
