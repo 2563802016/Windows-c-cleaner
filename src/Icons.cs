@@ -9,125 +9,97 @@ public static class Icons {
         return g;
     }
 
-    // ---- Navigation & UI Chrome Vector Icons (24x24 coordinate space) ----
-    public static readonly Geometry BrandBroom = Parse(
-        "M15.2,2.4 C15.7,1.9 16.5,1.9 17.0,2.4 L18.6,4.0 C19.1,4.5 19.1,5.3 18.6,5.8 L13.4,11.0 L10.0,7.6 Z " +
-        "M8.4,8.6 L12.4,12.6 L11.0,14.0 L7.0,10.0 Z " +
-        "M5.8,10.8 L10.2,15.2 L5.2,20.8 L2.6,18.2 L4.0,15.5 L2.2,14.8 Z " +
-        "M18.5,2.5 L19.2,4.3 L21.0,5.0 L19.2,5.7 L18.5,7.5 L17.8,5.7 L16.0,5.0 L17.8,4.3 Z");
-
+    // ---- Minimalist 24x24 Rounded-Stroke Line Icons (Lucide / SF Symbols style) ----
     public static readonly Geometry NavTrash = Parse(
-        "M9,3 V4 H4 V6 H5 V19 A2,2 0 0 0 7,21 H17 A2,2 0 0 0 19,19 V6 H20 V4 H15 V3 H9 Z " +
-        "M7,6 H17 V19 H7 V6 Z M9,8 V17 H11 V8 H9 Z M13,8 V17 H15 V8 H13 Z");
+        "M3,6 H21 M8,6 V4 A1,1 0 0 1 9,3 H15 A1,1 0 0 1 16,4 V6 M19,6 V20 A2,2 0 0 1 17,22 H7 A2,2 0 0 1 5,20 V6 M10,11 V17 M14,11 V17");
 
     public static readonly Geometry NavApps = Parse(
-        "M4,4 H10 V10 H4 V4 Z M14,4 H20 V10 H14 V4 Z M4,14 H10 V20 H4 V14 Z " +
-        "M14,14 H20 V20 H14 V14 Z M6,6 V8 H8 V6 H6 Z M16,6 V8 H18 V6 H16 Z M6,16 V18 H8 V16 H6 Z");
+        "M4,4 H10 V10 H4 Z M14,4 H20 V10 H14 Z M4,14 H10 V20 H4 Z M14,14 H20 V20 H14 Z");
 
     public static readonly Geometry NavData = Parse(
-        "M12,3 C7.6,3 4,4.8 4,7 V17 C4,19.2 7.6,21 12,21 C16.4,21 20,19.2 20,17 V7 C20,4.8 16.4,3 12,3 Z " +
-        "M12,5 C15.3,5 18,6.1 18,7 C18,7.9 15.3,9 12,9 C8.7,9 6,7.9 6,7 C6,6.1 8.7,5 12,5 Z " +
-        "M6,10.2 C7.6,11.1 9.7,11.5 12,11.5 C14.3,11.5 16.4,11.1 18,10.2 V12.5 C18,13.4 15.3,14.5 12,14.5 C8.7,14.5 6,13.4 6,12.5 V10.2 Z " +
-        "M6,15.2 C7.6,16.1 9.7,16.5 12,16.5 C14.3,16.5 16.4,16.1 18,15.2 V17 C18,17.9 15.3,19 12,19 C8.7,19 6,17.9 6,17 V15.2 Z");
+        "M12,3 C7.6,3 4,4.6 4,6.5 C4,8.4 7.6,10 12,10 C16.4,10 20,8.4 20,6.5 C20,4.6 16.4,3 12,3 Z " +
+        "M4,6.5 V17.5 C4,19.4 7.6,21 12,21 C16.4,21 20,19.4 20,17.5 V6.5 M4,12 C4,13.9 7.6,15.5 12,15.5 C16.4,15.5 20,13.9 20,12");
 
     public static readonly Geometry NavLarge = Parse(
-        "M6,2 H14 L20,8 V20 A2,2 0 0 1 18,22 H6 A2,2 0 0 1 4,20 V4 A2,2 0 0 1 6,2 Z " +
-        "M13,3.5 V9 H18.5 L13,3.5 Z M7,12 H17 V14 H7 V12 Z M7,16 H14 V18 H7 V16 Z");
+        "M14,2 H6 A2,2 0 0 0 4,4 V20 A2,2 0 0 0 6,22 H18 A2,2 0 0 0 20,20 V8 Z M14,2 V8 H20 M8,13 H16 M8,17 H13");
 
     public static readonly Geometry NavUser = Parse(
-        "M12,4 A4,4 0 1 1 8,8 A4,4 0 0 1 12,4 Z " +
-        "M12,14 C16.4,14 20,15.8 20,18 V20 H4 V18 C4,15.8 7.6,14 12,14 Z");
+        "M12,4 A4,4 0 1 1 8,8 A4,4 0 0 1 12,4 Z M4,20 C4,16.5 7.6,14 12,14 C16.4,14 20,16.5 20,20");
 
     public static readonly Geometry NavTree = Parse(
-        "M10,4 L12,6 H20 A2,2 0 0 1 22,8 V18 A2,2 0 0 1 20,20 H4 A2,2 0 0 1 2,18 V6 A2,2 0 0 1 4,4 H10 Z " +
-        "M4,8 V18 H20 V8 H4 Z");
+        "M4,4 H10 L12,6 H20 A2,2 0 0 1 22,8 V18 A2,2 0 0 1 20,20 H4 A2,2 0 0 1 2,18 V6 A2,2 0 0 1 4,4 Z");
 
     public static readonly Geometry NavMap = Parse(
-        "M3,3 H13 V13 H3 V3 Z M15,3 H21 V9 H15 V3 Z M15,11 H21 V21 H15 V11 Z M3,15 H13 V21 H3 V15 Z");
+        "M3,3 H13 V13 H3 Z M16,3 H21 V10 H16 Z M16,13 H21 V21 H16 Z M3,16 H13 V21 H3 Z");
 
     public static readonly Geometry Search = Parse(
-        "M10.5,3 A7.5,7.5 0 1 1 3,10.5 A7.5,7.5 0 0 1 10.5,3 Z M10.5,5 A5.5,5.5 0 1 0 16,10.5 A5.5,5.5 0 0 0 10.5,5 Z " +
-        "M16.2,14.8 L21,19.6 L19.6,21 L14.8,16.2 Z");
+        "M11,4 A7,7 0 1 1 4,11 A7,7 0 0 1 11,4 Z M16.2,16.2 L21,21");
 
     public static readonly Geometry Refresh = Parse(
-        "M17.6,6.4 A8,8 0 1 0 19.7,14 H17.6 A6,6 0 1 1 16.2,7.8 L13.5,10.5 H20.5 V3.5 L17.6,6.4 Z");
+        "M21,12 A9,9 0 1 1 18.4,5.6 M21,4 V9 H16");
 
     public static readonly Geometry Shield = Parse(
-        "M12,2 L4,5.5 V11.2 C4,16.4 7.4,21.1 12,22.5 C16.6,21.1 20,16.4 20,11.2 V5.5 L12,2 Z " +
-        "M10.6,15.6 L7.2,12.2 L8.6,10.8 L10.6,12.8 L15.4,8.0 L16.8,9.4 L10.6,15.6 Z");
+        "M12,2.5 L4.5,5.8 V11.4 C4.5,16.2 7.7,20.5 12,22 C16.3,20.5 19.5,16.2 19.5,11.4 V5.8 Z M9.2,12.2 L11.2,14.2 L15.2,10.2");
 
     public static readonly Geometry Lock = Parse(
-        "M12,2 A4,4 0 0 1 16,6 V9 H18 A2,2 0 0 1 20,11 V19 A2,2 0 0 1 18,21 H6 A2,2 0 0 1 4,19 V11 A2,2 0 0 1 6,9 H8 V6 A4,4 0 0 1 12,2 Z " +
-        "M12,4 A2,2 0 0 0 10,6 V9 H14 V6 A2,2 0 0 0 12,4 Z M12,13 A1.6,1.6 0 1 0 13.6,14.6 A1.6,1.6 0 0 0 12,13 Z");
+        "M7,11 V7 A5,5 0 0 1 17,7 V11 M5,11 H19 A2,2 0 0 1 21,13 V20 A2,2 0 0 1 19,22 H5 A2,2 0 0 1 3,20 V13 A2,2 0 0 1 5,11 Z");
 
-    public static readonly Geometry ChevronRight = Parse("M9,6 L15,12 L9,18 L7.6,16.6 L12.2,12 L7.6,7.4 Z");
-    public static readonly Geometry ChevronDown  = Parse("M6,9 L12,15 L18,9 L16.6,7.6 L12,12.2 L7.4,7.6 Z");
-    public static readonly Geometry ArrowUp      = Parse("M12,4 L5,11 L6.4,12.4 L11,7.8 V20 H13 V7.8 L17.6,12.4 L19,11 Z");
-    public static readonly Geometry ExportCsv    = Parse("M12,3 V13.2 L15.6,9.6 L17,11 L11,17 L5,11 L6.4,9.6 L10,13.2 V3 H12 Z M4,19 H18 V21 H4 V19 Z");
-    public static readonly Geometry Sparkle      = Parse("M12,2 L14.2,9.8 L22,12 L14.2,14.2 L12,22 L9.8,14.2 L2,12 L9.8,9.8 Z");
+    public static readonly Geometry ArrowUp = Parse("M12,19 V5 M6,11 L12,5 L18,11");
+    public static readonly Geometry ExportCsv = Parse("M12,3 V15 M7,10 L12,15 L17,10 M4,19 H20");
+    public static readonly Geometry Sparkle = Parse("M12,3 L14,10 L21,12 L14,14 L12,21 L10,14 L3,12 L10,10 Z");
 
-    // ---- Row Entry Category Icons ----
-    static readonly Geometry IconBroom   = NavTrash;
-    static readonly Geometry IconWeb = Parse(
-        "M12,2 A10,10 0 1 0 22,12 A10,10 0 0 0 12,2 Z " +
-        "M16.9,8 H14.5 C14.2,6.7 13.7,5.5 13,4.5 C14.8,5.1 16.2,6.4 16.9,8 Z " +
-        "M12,4.1 C12.8,5.3 13.4,6.6 13.7,8 H10.3 C10.6,6.6 11.2,5.3 12,4.1 Z " +
-        "M4.3,14 C4.1,13.4 4,12.7 4,12 C4,11.3 4.1,10.6 4.3,10 H7.7 C7.6,10.7 7.5,11.3 7.5,12 C7.5,12.7 7.6,13.3 7.7,14 H4.3 Z " +
-        "M5.1,16 H7.5 C7.8,17.3 8.3,18.5 9,19.5 C7.2,18.9 5.8,17.6 5.1,16 Z " +
-        "M7.5,8 H5.1 C5.8,6.4 7.2,5.1 9,4.5 C8.3,5.5 7.8,6.7 7.5,8 Z " +
-        "M12,19.9 C11.2,18.7 10.6,17.4 10.3,16 H13.7 C13.4,17.4 12.8,18.7 12,19.9 Z " +
-        "M14.3,14 H9.7 C9.6,13.3 9.5,12.7 9.5,12 C9.5,11.3 9.6,10.7 9.7,10 H14.3 C14.4,10.7 14.5,11.3 14.5,12 C14.5,12.7 14.4,13.3 14.3,14 Z " +
-        "M15,19.5 C15.7,18.5 16.2,17.3 16.5,16 H18.9 C18.2,17.6 16.8,18.9 15,19.5 Z " +
-        "M16.3,14 C16.4,13.3 16.5,12.7 16.5,12 C16.5,11.3 16.4,10.7 16.3,10 H19.7 C19.9,10.6 20,11.3 20,12 C20,12.7 19.9,13.4 19.7,14 H16.3 Z");
-    static readonly Geometry IconCode    = Parse("M8.6,16.6 L4,12 L8.6,7.4 L7.2,6 L1.2,12 L7.2,18 Z M15.4,16.6 L20,12 L15.4,7.4 L16.8,6 L22.8,12 L16.8,18 Z M13.8,5 L10.2,19 L8.4,18.5 L12,4.5 Z");
-    static readonly Geometry IconLog     = Parse("M4,5 H20 V7 H4 V5 Z M4,10 H16 V12 H4 V10 Z M4,15 H20 V17 H4 V15 Z M4,19 H12 V21 H4 V19 Z");
-    static readonly Geometry IconApp     = NavApps;
-    static readonly Geometry IconFolder  = NavTree;
-    static readonly Geometry IconGpu     = Parse("M6,6 H18 V18 H6 V6 Z M8,8 V16 H16 V8 H8 Z M9,2 H11 V5 H9 V2 Z M13,2 H15 V5 H13 V2 Z M9,19 H11 V22 H9 V19 Z M13,19 H15 V22 H13 V19 Z M2,9 H5 V11 H2 V9 Z M2,13 H5 V15 H2 V13 Z M19,9 H22 V11 H19 V9 Z M19,13 H22 V15 H19 V13 Z");
-    static readonly Geometry IconDump    = Parse("M12,2 L2,20 H22 L12,2 Z M11,9 H13 V14 H11 V9 Z M11,16 H13 V18 H11 V16 Z");
-    static readonly Geometry IconShield  = Shield;
-    static readonly Geometry IconFile    = NavLarge;
+    // ---- Row Entry Category Line Icons ----
+    static readonly Geometry IconBroom  = NavTrash;
+    static readonly Geometry IconWeb    = Parse("M12,2 A10,10 0 1 0 22,12 A10,10 0 0 0 12,2 Z M2,12 H22 M12,2 C14.8,5 14.8,19 12,22 C9.2,19 9.2,5 12,2");
+    static readonly Geometry IconCode   = Parse("M8,8 L3,12 L8,16 M16,8 L21,12 L16,16 M13.5,5 L10.5,19");
+    static readonly Geometry IconLog    = Parse("M4,6 H20 M4,12 H16 M4,18 H12");
+    static readonly Geometry IconApp    = NavApps;
+    static readonly Geometry IconFolder = NavTree;
+    static readonly Geometry IconGpu    = Parse("M6,6 H18 V18 H6 Z M9,2 V6 M15,2 V6 M9,18 V22 M15,18 V22 M2,9 H6 M2,15 H6 M18,9 H22 M18,15 H22");
+    static readonly Geometry IconDump   = Parse("M12,3 L2.5,19.5 H21.5 Z M12,10 V14 M12,17 V17.2");
+    static readonly Geometry IconShield = Shield;
+    static readonly Geometry IconFile   = NavLarge;
 
     public static Geometry GetEntryIcon(int style) {
         switch (style) {
-            case 0: return IconBroom;   // Temp files
-            case 1: return IconWeb;     // Web cache
-            case 2: return IconCode;    // Code / package cache
-            case 3: return IconLog;     // Diagnostic logs
-            case 4: return IconApp;     // Installed apps
-            case 5: return IconFolder;  // User folders / directories
-            case 6: return IconGpu;     // GPU / shader / app data
-            case 7: return IconDump;    // Crash dumps
-            case 8: return IconShield;  // Protected / keep
-            default: return IconFile;   // Large files / generic files
+            case 0: return IconBroom;
+            case 1: return IconWeb;
+            case 2: return IconCode;
+            case 3: return IconLog;
+            case 4: return IconApp;
+            case 5: return IconFolder;
+            case 6: return IconGpu;
+            case 7: return IconDump;
+            case 8: return IconShield;
+            default: return IconFile;
         }
     }
 
-    // Crisp jewel-tone icon badge tints on pure white surface (no foggy green wash)
+    // Restrained Minimalist Palette: Crisp Emerald + Neutral Slate (zero rainbow clutter)
     static readonly string[] Tints = {
-        "#ECFDF5", // 0 Temp: Crisp Mint
-        "#EFF6FF", // 1 Web: Crisp Sky
-        "#F0FDFA", // 2 Code: Seafoam Teal
-        "#FEF3C7", // 3 Logs: Warm Amber
-        "#EEF2FF", // 4 Apps: Crisp Indigo
-        "#F1F5F9", // 5 Folder: Cool Slate
-        "#ECFEFF", // 6 GPU/AppData: Crisp Cyan
-        "#FFF1F2", // 7 Dumps: Crisp Rose
-        "#F3F4F6", // 8 Protected: Neutral Graphite
-        "#FFFBEB"  // 9 Large File: Warm Gold
+        "#ECFDF5", // 0 Temp: Emerald Mint
+        "#ECFDF5", // 1 Web: Emerald Mint
+        "#F3F4F6", // 2 Code: Neutral Slate
+        "#F3F4F6", // 3 Logs: Neutral Slate
+        "#F3F4F6", // 4 Apps: Neutral Slate
+        "#F3F4F6", // 5 Folder: Neutral Slate
+        "#F3F4F6", // 6 GPU/AppData: Neutral Slate
+        "#FEF2F2", // 7 Dumps: Subtle Coral
+        "#F3F4F6", // 8 Protected: Neutral Slate
+        "#F3F4F6"  // 9 Large File: Neutral Slate
     };
 
     static readonly string[] Inks = {
         "#059669", // 0 Temp: Emerald
-        "#2563EB", // 1 Web: Royal Blue
-        "#0D9488", // 2 Code: Teal
-        "#D97706", // 3 Logs: Amber
-        "#4F46E5", // 4 Apps: Indigo
-        "#475569", // 5 Folder: Slate
-        "#0891B2", // 6 GPU/AppData: Cyan
-        "#E11D48", // 7 Dumps: Rose
-        "#4B5563", // 8 Protected: Graphite
-        "#B45309"  // 9 Large File: Ochre
+        "#059669", // 1 Web: Emerald
+        "#334155", // 2 Code: Deep Slate
+        "#475569", // 3 Logs: Cool Slate
+        "#1E293B", // 4 Apps: Charcoal Slate
+        "#334155", // 5 Folder: Deep Slate
+        "#0F766E", // 6 GPU/AppData: Deep Teal
+        "#DC2626", // 7 Dumps: Coral Red
+        "#64748B", // 8 Protected: Slate
+        "#334155"  // 9 Large File: Deep Slate
     };
 
     public static string GetTint(int style) {

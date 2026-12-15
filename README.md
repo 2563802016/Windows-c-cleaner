@@ -49,10 +49,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1
 
 ### 重新生成图标
 
-应用图标由 [master.png](icon/master.png) 经超采样圆角矩形（Squircle）遮罩与双立方下采样生成，不依赖外部字体：
+应用与 `.exe` 图标完全由纯 WPF 矢量几何脚本在超采样分辨率下渲染，不依赖任何外部字体或图片素材：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File icon\make-icon.ps1 -Preview
+powershell -STA -NoProfile -ExecutionPolicy Bypass -File icon\make-icon.ps1 -Preview
 ```
 
 脚本会生成包含 9 个标准尺寸（16～256 px）的 `src\CleanC.ico` 以及 `docs\icon.png`。
@@ -64,18 +64,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File icon\make-icon.ps1 -Preview
 ```text
 ├── src\
 │   ├── Program.cs         应用入口
-│   ├── MainWindow.xaml    清爽纯白 + 翡翠绿主题 WPF 界面布局
+│   ├── MainWindow.xaml    极简纯白 + 翡翠绿主题 WPF 界面布局
 │   ├── MainWindow.cs      交互逻辑、Treemap 绘制与自定义弹窗
 │   ├── Engine.cs          只读空间扫描器、清理规则与保护清单
 │   ├── Cleaner.cs         独占句柄安全清理、日志与 CSV 导出
 │   ├── Models.cs          数据模型与响应式绑定属性
-│   ├── Icons.cs           全套自定义 WPF 矢量图标与现代配色表
+│   ├── Icons.cs           极简线性矢量图标集与克制绿灰配色表
 │   ├── App.manifest       Per-Monitor V2 高分屏清单
-│   ├── CleanC.ico         多尺寸 3D 玻璃质感绿色应用图标
+│   ├── CleanC.ico         多尺寸极简白绿几何应用与 EXE 图标
 │   └── build.ps1          零依赖一键构建脚本
 ├── icon\
-│   ├── master.png         高分辨率 3D 玻璃翡翠绿原图
-│   └── make-icon.ps1      圆角超采样图标生成器
+│   └── make-icon.ps1      纯 WPF 矢量超采样图标生成器
 ├── tests\
 │   ├── SafetyTests.cs     核心删除安全边界单元测试
 │   └── run-tests.ps1      测试运行脚本

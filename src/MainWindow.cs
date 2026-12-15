@@ -107,14 +107,19 @@ public class MainWindowController {
             int index = i;
             var icon = new WpfPath {
                 Width = 15, Height = 15, Stretch = Stretch.Uniform,
-                Data = iconGeoms[i], Fill = Color("#64748B"),
+                Data = iconGeoms[i],
+                Stroke = Color("#6B7280"),
+                StrokeThickness = 1.75,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
                 Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center
             };
             var label = new TextBlock {
                 Text = Titles[i], VerticalAlignment = VerticalAlignment.Center, FontSize = 13
             };
             var count = new TextBlock {
-                Text = "", FontSize = 11, Foreground = Color("#94A3B8"),
+                Text = "", FontSize = 11, Foreground = Color("#9CA3AF"),
                 VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right
             };
             DockPanel.SetDock(count, Dock.Right);
@@ -163,9 +168,9 @@ public class MainWindowController {
     void StyleFilterChips() {
         for (int i = 0; i < chipButtons.Length; i++) {
             bool active = (i == trashFilter);
-            chipButtons[i].Background = active ? Color("#059669") : Color("#F1F5F9");
-            chipButtons[i].BorderBrush = active ? Color("#059669") : Color("#E2E8F0");
-            chipButtons[i].Foreground = active ? Brushes.White : Color("#475569");
+            chipButtons[i].Background = active ? Color("#059669") : Color("#F3F4F6");
+            chipButtons[i].BorderBrush = active ? Color("#059669") : Color("#E5E7EB");
+            chipButtons[i].Foreground = active ? Brushes.White : Color("#4B5563");
             chipButtons[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
     }
@@ -362,10 +367,10 @@ public class MainWindowController {
         for (int i = 0; i < navButtons.Length; i++) {
             bool active = (i == page);
             navButtons[i].Background = active ? Color("#ECFDF5") : Brushes.Transparent;
-            navButtons[i].Foreground = Color(active ? "#065F46" : "#475569");
+            navButtons[i].Foreground = Color(active ? "#065F46" : "#4B5563");
             navButtons[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
-            navIcons[i].Fill = Color(active ? "#059669" : "#64748B");
-            navCounts[i].Foreground = Color(active ? "#059669" : "#94A3B8");
+            navIcons[i].Stroke = Color(active ? "#059669" : "#6B7280");
+            navCounts[i].Foreground = Color(active ? "#059669" : "#9CA3AF");
         }
 
         Show("FilterChips", page == 0);
@@ -660,7 +665,11 @@ public class MainWindowController {
         var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 16) };
         var badge = new Border {
             Width = 38, Height = 38, CornerRadius = new CornerRadius(11), Background = Color("#ECFDF5"),
-            Child = new WpfPath { Width = 19, Height = 19, Stretch = Stretch.Uniform, Data = Icons.Shield, Fill = Color("#059669") }
+            Child = new WpfPath {
+                Width = 19, Height = 19, Stretch = Stretch.Uniform, Data = Icons.Shield,
+                Stroke = Color("#059669"), StrokeThickness = 1.8,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round
+            }
         };
         head.Children.Add(badge);
         var titles = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -790,10 +799,10 @@ public class MainWindowController {
         if (hi <= lo || width < 4 || height < 4) return;
         if (hi - lo == 1) {
             var entry = a[lo];
-            // Bright, modern, breathable Emerald-centric Treemap palette
+            // Restrained, minimalist Emerald + Deep Slate + Teal luxury spectrum
             var colors = new[] {
-                "#10B981", "#0EA5E9", "#14B8A6", "#6366F1",
-                "#22C55E", "#06B6D4", "#059669", "#3B82F6", "#64748B"
+                "#059669", "#1E293B", "#0F766E", "#047857",
+                "#334155", "#10B981", "#0D9488", "#475569"
             };
             var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 6, 10, 6) };
             if (width > 42 && height > 24) {
