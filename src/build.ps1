@@ -30,11 +30,22 @@ if (-not (Test-Path $ico)) {
 }
 
 $refs = @('WindowsBase', 'PresentationCore', 'PresentationFramework') | ForEach-Object { "/r:$fx\WPF\$_.dll" }
+$metadata = Join-Path $env:SystemRoot 'System32\WinMetadata'
+$refs += @("/r:$fx\System.Runtime.dll", "/r:$fx\System.Runtime.WindowsRuntime.dll", "/r:$metadata\Windows.Management.winmd", "/r:$metadata\Windows.ApplicationModel.winmd", "/r:$metadata\Windows.Foundation.winmd")
 $sources = @(
+    (Join-Path $PSScriptRoot 'Removal.cs'),
+    (Join-Path $PSScriptRoot 'Discovery.cs'),
+    (Join-Path $PSScriptRoot 'ManualDialog.cs'),
+    (Join-Path $PSScriptRoot 'Evidence.cs'),
+    (Join-Path $PSScriptRoot 'Manual.cs'),
+    (Join-Path $PSScriptRoot 'CacheScan.cs'),
     (Join-Path $PSScriptRoot 'Icons.cs'),
     (Join-Path $PSScriptRoot 'Models.cs'),
+    (Join-Path $PSScriptRoot 'AppIcons.cs'),
     (Join-Path $PSScriptRoot 'Cleaner.cs'),
     (Join-Path $PSScriptRoot 'Engine.cs'),
+    (Join-Path $PSScriptRoot 'Inventory.cs'),
+    (Join-Path $PSScriptRoot 'Features.cs'),
     (Join-Path $PSScriptRoot 'MainWindow.cs'),
     (Join-Path $PSScriptRoot 'Program.cs')
 )

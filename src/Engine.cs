@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -7,14 +7,18 @@ using System.Threading;
 using Microsoft.Win32;
 
 namespace CleanC {
-public class Scanner {
+public partial class Scanner {
     public const string Root = @"C:\";
     static readonly StringComparer CI = StringComparer.OrdinalIgnoreCase;
     public static readonly string User = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    static readonly string Local = User + @"\AppData\Local";
-    static readonly string Roam = User + @"\AppData\Roaming";
-    static readonly string[] bases = { Local, Roam, User + @"\AppData\LocalLow", @"C:\ProgramData", Local + @"\Packages", Local + @"\Microsoft", Roam + @"\Microsoft" };
-    static readonly string[] programs = { @"C:\Program Files", @"C:\Program Files (x86)", Local + @"\Programs" };
+    static string Known(Environment.SpecialFolder id) {
+        return Environment.GetFolderPath(id, Environment.SpecialFolderOption.DoNotVerify);
+    }
+    static readonly string Local = Known(Environment.SpecialFolder.LocalApplicationData);
+    static readonly string Roam = Known(Environment.SpecialFolder.ApplicationData);
+    static readonly string Shared = Known(Environment.SpecialFolder.CommonApplicationData);
+    static readonly string[] bases = { Local, Roam, User + @"\AppData\LocalLow", Shared, Local + @"\Packages", Local + @"\Microsoft", Roam + @"\Microsoft" };
+    static readonly string[] programs = { Known(Environment.SpecialFolder.ProgramFiles), Known(Environment.SpecialFolder.ProgramFilesX86), Local + @"\Programs" };
 
     static readonly HashSet<string> excluded = new HashSet<string>(new[] {
         @"C:\Windows", @"C:\Windows.old", @"C:\Boot", @"C:\ESD", @"C:\Recovery", @"C:\System Volume Information",
@@ -28,6 +32,7 @@ public class Scanner {
     public Dictionary<string, long> Dirs = new Dictionary<string, long>(CI);
     public List<Entry>[] Pages = Enumerable.Range(0, 5).Select(x => new List<Entry>()).ToArray();
     public Dictionary<string, Rule> Rules = new Dictionary<string, Rule>(CI);
+    internal readonly Dictionary<string,string> RegisteredIcons = new Dictionary<string,string>(CI);
     public volatile string Current = "";
     public int Count, Skipped, Links;
     CancellationToken cancel;
@@ -39,67 +44,77 @@ public class Scanner {
         Rules[path] = new Rule { Root = path, Name = name, Why = why, Kind = kind, Days = days, Pattern = pattern, Auto = auto, Style = style };
     }
 
-    void Web(string path, string name, bool browser) {
-        Add(path + @"\Cache", name + " · 网页缓存", "网页资源", "可能需要重新下载图片和网页资源。", 1, 7, CachePattern, browser);
-        Add(path + @"\Code Cache", name + " · 代码缓存", "编译缓存", "下次加载时会重新编译。", 2, 7, @"^(?:js|wasm)\\" + CachePattern.Substring(1), browser);
-        foreach (var sub in new[] { "GPUCache", "ShaderCache", "GrShaderCache", "GraphiteDawnCache", "DawnCache" }) {
-            Add(path + @"\" + sub, name + " · " + sub, "图形缓存", "下次启动应用时会重建。", 6, 7, CachePattern);
-        }
-    }
-
     public void Configure() {
-        Add(Local + @"\Temp", "用户临时文件", "临时文件", "只处理临时目录第一层的 .tmp 文件，跳过运行中任务子目录。", 0, 14, @"^[^\\]+\.tmp$", true);
-        Add(Local + @"\CrashDumps", "应用崩溃转储", "错误转储", "排查程序崩溃时可能需要保留。", 7, 14, @"^[^\\]+\.dmp$");
-
-        foreach (var v in new[] { @"NVIDIA\DXCache", @"NVIDIA\GLCache", @"NVIDIA Corporation\NV_Cache", "D3DSCache", @"AMD\DxCache", @"AMD\GLCache", @"AMD\VkCache", @"Intel\ShaderCache" }) {
-            Add(Local + @"\" + v, v.Replace(@"\", " · "), "着色器缓存", "游戏下次启动时可能短暂卡顿。", 6, 7, @"^.+\.(?:nvph|dxcache|bin|toc|parc|cache|dx[0-9]+|glcache|d3dscache|amd)$");
+        foreach(var root in TemporaryRoots()) {
+            Add(root,"临时文件","临时文件","包含子目录。保留最近七天、程序、个人资料、项目和占用中的文件。",0,7,
+                @"^(?:[^\\]+\\)*[^\\]+\.(?:tmp|temp|etl|log|dmp|cache|blob)$",true);
+            if(Rules.ContainsKey(root))Rules[root].TempTree=true;
         }
-
-        foreach (var v in new[] { @"pip\Cache\http-v2", @"pip\Cache\http", @"npm-cache\_cacache\content-v2", @"uv\cache\wheels-v5" }) {
-            string pat = v.StartsWith("npm")
-                ? @"^[a-z0-9]+\\[a-f0-9]{2}\\[a-f0-9]{2}\\[a-f0-9]{32,}$"
-                : v.StartsWith("pip")
-                    ? @"^(?:[a-f0-9]\\){5}[a-f0-9]{48,}(?:\.body)?$"
-                    : @"^.+\.whl$";
-            Add(Local + @"\" + v, v.Split('\\')[0] + " · 下载缓存", "依赖缓存", "下次安装可能需要联网下载。", 2, 30, pat);
-        }
-
-        Add(@"C:\ProgramData\LGHUB\cache", "罗技 G HUB · 下载缓存", "下载缓存", "设备更新时可能需要重新下载资源。", 6, 30, @"^[a-f0-9]{64}$");
-
-        foreach (string log in new[] { @"Tencent\Logs", @"Tencent\WeMeet\Logs", @"Code\logs", @"webcast_mate\loki", @"DingTalk\logs", @"BaiduNetdisk\logs", @"Tencent\QQ\logs", @"Tencent\WeChat\log", @"lghub\logs", @"Feishu\logs", @"Claude\logs", @"Codex\logs" }) {
-            Add(Roam + @"\" + log, log.Split('\\')[0] + " · 日志", "诊断日志", "如需排查故障请保留。", 3, 14, @"^.+\.log(?:\.\d+)?$");
-        }
-
-        foreach (string app in new[] { "Code", "Cursor", "Discord", "Slack", "Claude", "Codex", "Notion", "Teams", "Obsidian", "Typora", "Antigravity", "Feishu", "webcast_mate", "DingTalk", "heybox-chat-electron", "quark-cloud-drive", "BaiduNetdisk", "bilibili", "youku-electron", "WeChat", "QQ", "Doubao", "G HUB" }) {
-            Web(Roam + @"\" + app, app, false);
-        }
-
-        foreach (string app in new[] { @"Google\Chrome", @"Microsoft\Edge", @"BraveSoftware\Brave-Browser", @"Vivaldi", @"Chromium", @"Google\Chrome Beta", @"Microsoft\Edge Beta", @"Quark\Quark" }) {
-            string root = Local + @"\" + app + @"\User Data";
-            string name = app.Split('\\').Last();
-            Web(root, name, true);
-            foreach (string d in Children(root)) {
-                string profile = Path.GetFileName(d);
-                if (Regex.IsMatch(profile, @"^(?:Default|Profile \d+)$")) {
-                    Web(d, name + (profile == "Default" ? "" : " " + profile), true);
-                }
-            }
-        }
-
-        foreach (string d in Children(Local + @"\Mozilla\Firefox\Profiles")) {
-            Add(d + @"\cache2\entries", "Firefox · " + Path.GetFileName(d), "网页缓存", "页面资源会按需重新下载。", 1, 7, @"^[0-9A-F]{40}$", true);
-        }
-
-        foreach (string d in Children(Local + @"\Temp")) {
-            string n = Path.GetFileName(d);
-            if (Regex.IsMatch(n, @"^scoped_dir\d+_\d+$")) {
-                Add(d, "浏览器临时目录 · " + n, "临时文件", "仅处理 .tmp 文件。", 0, 30, @"^[^\\]+\.tmp$");
-            }
-        }
+        Add(Local + @"\CrashDumps", "应用崩溃转储", "错误转储", "排查崩溃时可能需要保留。", 7, 14, @"^[^\\]+\.dmp$");
+        Add(Local + @"\D3DSCache", "系统显示数据", "着色器缓存", "重新生成时可能短暂卡顿。", 6, 14, @"^(?:[a-f0-9-]+\\)?[a-f0-9-]+\.dxcache$");
     }
 
-    static string[] Children(string dir) {
-        try { return Directory.GetDirectories(dir); } catch { return new string[0]; }
+    // Recognize a format and a bounded location, never a vendor or an arbitrary folder named Cache.
+    static readonly Regex CacheLeaf = new Regex(@"\\(?:Cache|Code Cache|GPUCache|ShaderCache|GrShaderCache|GraphiteDawnCache|DawnCache|DXCache|GLCache|VkCache|Logs?|entries|content-v2|http-v2)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    internal static Rule Recognize(string dir, string home) {
+        if (string.IsNullOrEmpty(home) || !home.StartsWith(Root,StringComparison.OrdinalIgnoreCase) ||
+            !dir.StartsWith(home + @"\",StringComparison.OrdinalIgnoreCase)) return null;
+        string[] parts = dir.Substring(home.Length+1).Split('\\');
+        if (parts.Length < 2 || parts.Length > 6 || parts.Any(x=>x.Length==0 || x=="." || x=="..")) return null;
+        if (Regex.IsMatch(parts[0],@"^(?:Windows|Packages|Temp|Programs|VirtualStore|System|Package Cache|Microsoft\.Windows.*)$", RegexOptions.IgnoreCase)) return null;
+        int n = parts.Length;
+        string leaf = parts[n-1].ToLowerInvariant();
+        bool profile = n>=4 && CI.Equals(parts[n-3],"User Data") && Regex.IsMatch(parts[n-2],@"^(Default|Profile \d+)$",RegexOptions.IgnoreCase);
+        int owner = profile ? n-4 : n-2;
+        if (!profile && CI.Equals(parts[owner],"User Data")) owner--;
+        string kind, pattern, why;
+        int style=1, days=14;
+        bool auto=false;
+        if (leaf=="entries" && n>=5 && CI.Equals(parts[n-2],"cache2") && CI.Equals(parts[n-4],"Profiles")) {
+            owner=n-5; kind="网页缓存"; pattern=@"^[a-f0-9]{40}$"; why="页面资源会按需重新下载。";
+        } else if (leaf=="content-v2" && n==3 && CI.Equals(parts[1],"_cacache")) {
+            owner=0; kind="依赖下载缓存"; days=30; style=2;
+            pattern=@"^sha(?:256|512)\\[a-f0-9]{2}\\[a-f0-9]{2}\\[a-f0-9]{60,124}$"; why="重新安装依赖时可能需要联网。";
+        } else if (leaf=="http-v2" && n==3 && CI.Equals(parts[1],"cache")) {
+            owner=0; kind="依赖下载缓存"; days=30; style=2;
+            pattern=@"^(?:[a-f0-9]\\){5}[a-f0-9]{56}(?:\.body)?$"; why="重新安装依赖时可能需要联网。";
+        } else if (owner<0 || owner>1 || (owner==1 && !profile && !CI.Equals(parts[n-2],"User Data"))) {
+            return null;
+        } else if (leaf=="log" || leaf=="logs") {
+            kind="诊断日志"; days=30; style=3; why="排查故障时请保留。";
+            pattern=@"^(?:debug|error|main|renderer|trace|app|crash|update)[-_.0-9]*\.log(?:\.\d+)?$";
+        } else if (leaf=="dxcache" || leaf=="glcache" || leaf=="vkcache") {
+            kind="着色器缓存"; style=6; why="下次运行时可能短暂卡顿。";
+            pattern=@"^[a-f0-9]{8,64}\.(?:nvph|dxcache|glcache|bin|toc)$";
+        } else if (leaf=="cache" || leaf=="code cache" || Regex.IsMatch(leaf,@"^(?:gpu|shader|grshader|graphitedawn|dawn)cache$")) {
+            style=leaf=="cache"?1:leaf=="code cache"?2:6;
+            kind="应用缓存";
+            pattern=style==2?@"^(?:js|wasm)\\"+CachePattern.Substring(1):CachePattern;
+            why="仅限符合磁盘缓存文件命名规则的旧文件，建议先关闭相关程序。";
+            auto=profile && style!=6;
+            if(auto)days=7;
+        } else return null;
+        if (owner<0 || owner>1) return null;
+        string label=parts[owner];
+        string suffix=(profile && !CI.Equals(parts[n-2],"Default") ? " "+parts[n-2] : "")+" · "+kind;
+
+        return new Rule{Root=dir,Owner=label,Name=label+suffix,Kind=kind,Pattern=pattern,Days=days,Auto=auto,Style=style,Why=why};
+    }
+
+    Rule Discover(string dir) {
+        if(!CacheLeaf.IsMatch(dir) || Sensitive(dir))return null;
+        var rule=Recognize(dir,Local) ?? Recognize(dir,Roam);
+        if(rule==null)return null;
+        if(rule.Pattern==CachePattern && !Directory.Exists(Path.Combine(dir,"Cache_Data")) &&
+           !File.Exists(Path.Combine(dir,"data_0")) && !Directory.Exists(Path.Combine(dir,"index-dir")))return null;
+        if(rule.Auto) {
+            // Require profile metadata in addition to the cache layout for preselection.
+            string profile=ParentOf(dir);
+            rule.Auto=File.Exists(Path.Combine(profile,"Preferences")) &&
+                      File.Exists(Path.Combine(ParentOf(profile),"Local State"));
+        }
+        Rules[dir]=rule;
+        return rule;
     }
 
     public static bool Hidden(string path, bool folder) {
@@ -123,11 +138,21 @@ public class Scanner {
         cancel = token;
         Configure();
         Walk(Root, null);
-        foreach (var rule in Rules.Values) {
-            if (rule.Files.Count > 0) Pages[0].Add(rule.Row());
+        Inventory();
+        DiscoverFormats();
+        Current="核对缓存文件的读取状态";
+        CheckCandidates();
+        foreach (var rule in Rules.Values.Concat(Recent.Values)) {
+            if (rule.Files.Count == 0) continue;
+            var display = string.IsNullOrEmpty(rule.Owner) ? null : OwnerName(rule.Owner);
+            if (display != null) rule.Name = display + rule.Name.Substring(rule.Owner.Length);
+            Pages[0].Add(rule.Row());
         }
         AddProtectedEntries();
-        Inventory();
+        BuildReview();
+        IndexCaches();
+        BuildGroups();
+        IndexManual();
         foreach (var page in Pages) {
             page.Sort((a, b) => {
                 if (a.IsProtected != b.IsProtected) return a.IsProtected ? 1 : -1;
@@ -138,18 +163,12 @@ public class Scanner {
 
     void AddProtectedEntries() {
         var guards = new[] {
-            new { Name = "MSI 安装缓存", Path = @"C:\Windows\Installer", Kind = "系统保护目录", Note = "禁止删除。删除后已安装软件的修复、更新与卸载将失败。" },
-            new { Name = "Windows Defender 定义库", Path = @"C:\ProgramData\Microsoft\Windows Defender", Kind = "系统安全组件", Note = "禁止删除。Windows 安全中心与病毒特征库核心目录，由系统自动维护。" },
-            new { Name = "Codex 配置与会话", Path = User + @"\.codex", Kind = "AI 工具状态库", Note = "禁止删除。保存了 agent 配置、会话数据库与插件状态，并非临时缓存。" },
-            new { Name = "Codex 插件运行时", Path = User + @"\.cache\codex-runtimes", Kind = "运行时依赖", Note = "禁止删除。插件市场运行时目录，删除后已安装插件将失效。" },
-            new { Name = "Codex 本地运行时", Path = Local + @"\OpenAI\Codex", Kind = "运行时依赖", Note = "禁止删除。包含 MCP 服务与本地执行节点。" },
-            new { Name = "Antigravity 配置与状态", Path = User + @"\.gemini", Kind = "AI 工具状态库", Note = "禁止删除。包含插件、工作流、历史对话与认证状态，并非缓存。" },
-            new { Name = "百度网盘程序模块", Path = Roam + @"\baidu\BaiduNetdisk\module", Kind = "软件核心模块", Note = "禁止删除。此目录为百度网盘运行模块本体，请使用应用内设置管理。" },
-            new { Name = "微信本地数据与聊天记录", Path = Roam + @"\Tencent\WeChat", Kind = "个人重要数据", Note = "禁止删除。包含账号配置与本地数据，如需瘦身请使用微信自带存储空间管理。" }
+            new { Name = "系统安装维护文件", Path = Known(Environment.SpecialFolder.Windows) + @"\Installer", Kind = "系统保护目录", Note = "用于软件修复、更新与卸载，禁止清理。" },
+            new { Name = "当前用户的应用数据", Path = Roam, Kind = "用户数据保护", Note = "可能包含账号、聊天记录和偏好。仅单独列出的缓存可以选择清理。" },
+            new { Name = "共享应用数据", Path = Shared, Kind = "共享目录保护", Note = "可能包含共享配置、硬件数据和安装资源，仅展示占用。" }
         };
-
         foreach (var g in guards) {
-            if (!Directory.Exists(g.Path)) continue;
+            if (!g.Path.StartsWith(Root,StringComparison.OrdinalIgnoreCase) || !Directory.Exists(g.Path)) continue;
             long size;
             if (!Dirs.TryGetValue(g.Path, out size)) {
                 size = -1; // Excluded system dir, shown as protected without reading system area
@@ -166,9 +185,8 @@ public class Scanner {
         if (p.EndsWith(".vhdx") || p.EndsWith(".vmdk")) return "虚拟磁盘可能保存整个运行环境，请在对应软件内压缩或迁移。";
         if (p.EndsWith(".iso") || p.EndsWith(".msi") || p.EndsWith(".exe")) return "可能是安装包或运行程序，请先确认用途和来源。";
         if (p.Contains(@"\downloads")) return "下载内容可能包含个人资料，请确认后手动整理或移到其他盘。";
-        if (p.Contains("wechat") || p.Contains("weixin") || p.Contains("tencent") || p.Contains("xwechat")) return "可能包含聊天记录和附件，请用软件自带的存储管理功能整理。";
         if (p.Contains(@"\program files") || p.Contains(@"\programdata")) return "可能属于已装软件或共享组件，请优先使用应用自带管理工具。";
-        if (p.Contains(@"\appdata\") || p.Contains(@"\.")) return "可能包含配置、存档或登录信息。只清理能确认用途的缓存。";
+        if (Under(path,Local) || Under(path,Roam) || p.Contains(@"\appdata\") || p.Contains(@"\.")) return "可能包含配置、存档或登录信息。只清理能确认用途的缓存。";
         return dir ? "展开目录检查占用，重要文件建议先备份再迁移。" : "请核对文件用途，确认后可手动移到其他盘。";
     }
 
@@ -177,14 +195,15 @@ public class Scanner {
         Current = dir;
         Rule here;
         if (Rules.TryGetValue(dir, out here)) active = here;
+        else if (active == null) active = Discover(dir);
         long total = 0;
         try {
             foreach (var info in new DirectoryInfo(dir).EnumerateFileSystemInfos()) {
                 var attr = info.Attributes;
-                if ((attr & (FileAttributes.ReparsePoint | FileAttributes.Offline)) != 0) { Links++; continue; }
+                if ((attr & (FileAttributes.ReparsePoint | FileAttributes.Offline)) != 0) { Links++; Unread.Add("链接或离线  " + info.FullName); continue; }
                 string path = info.FullName;
                 bool folder = info is DirectoryInfo;
-                if (Hidden(path, folder)) continue;
+                if (Hidden(path, folder)) { HiddenRoots.Add(info); continue; }
                 if (folder) {
                     total += Walk(path, active);
                 } else {
@@ -192,13 +211,15 @@ public class Scanner {
                     var f = (FileInfo)info;
                     long size = f.Length;
                     total += size;
+                    Files.Add(new IndexedFile(dir, f, false));
                     if (size >= 100L * 1024 * 1024) Pages[3].Add(FileRow(f));
-                    if (active != null && active.Match(path, size, f.LastWriteTimeUtc.ToFileTimeUtc(), attr) && Cleaner.InScope(path)) {
-                        active.Files.Add(new Candidate { Path = path, Bytes = size, Stamp = f.LastWriteTimeUtc.ToFileTimeUtc() });
-                    }
+                    if (active != null && (!active.TempTree || f.CreationTimeUtc<=DateTime.UtcNow.AddDays(-active.Days))) TrackCandidate(active,path,size,f.LastWriteTimeUtc.ToFileTimeUtc(),attr);
                 }
             }
-        } catch (UnauthorizedAccessException) { Skipped++; } catch (IOException) { Skipped++; } catch (System.Security.SecurityException) { Skipped++; }
+        } catch (Exception ex) {
+            if (!(ex is UnauthorizedAccessException || ex is IOException || ex is System.Security.SecurityException)) throw;
+            Skipped++; Unread.Add(dir + "    " + ex.Message);
+        }
 
         Dirs[dir] = total;
         string parent = Path.GetDirectoryName(dir);
@@ -216,9 +237,6 @@ public class Scanner {
             string hint = Guide(dir, true);
             string label = Path.GetFileName(dir);
             if (CI.Equals(label, "Temp")) hint = "临时目录可能包含正在运行的任务，勿整目录删除。";
-            if (CI.Equals(label, "NVIDIA") || CI.Equals(label, "LGHUB")) hint = "包含硬件配置或驱动数据，请保留程序配置，只考虑单独列出的缓存。";
-            if (CI.Equals(label, "Codex") || label.StartsWith("OpenAI.", StringComparison.OrdinalIgnoreCase)) hint = "可能包含会话记录、插件和运行环境，请保留。";
-            if (CI.Equals(label, "OneDrive")) hint = "同步目录中的操作可能同步到云端，请通过 OneDrive 管理。";
             Pages[2].Add(new Entry(label, dir, total, tag, hint, 6));
         }
         return total;
@@ -274,15 +292,32 @@ public class Scanner {
                                 string name = k.GetValue("DisplayName") as string;
                                 if (string.IsNullOrWhiteSpace(name) || Convert.ToString(k.GetValue("SystemComponent")) == "1" || k.GetValue("ParentKeyName") != null ||
                                     Regex.IsMatch(name, @"^(?:Security Update for |Update for |Windows (?:Update|Setup)|Microsoft Update Health Tools|KB\d+)", RegexOptions.IgnoreCase)) continue;
+                                var icon = k.GetValue("DisplayIcon") as string;
+                                if (!string.IsNullOrWhiteSpace(icon)) RegisteredIcons[name] = icon;
+                                var record = new InstallRecord(k,hive,view,id,name);
+                                Records.Add(record);
+                                IndexOwner(record,icon);
                                 string dir = Target(k.GetValue("InstallLocation") as string, false);
                                 bool explicitPath = dir.Length > 2;
                                 if (!explicitPath) dir = Target(k.GetValue("DisplayIcon") as string, true);
                                 if (dir.Length < 3) dir = Target(k.GetValue("UninstallString") as string, true);
-                                if (!dir.StartsWith(Root, StringComparison.OrdinalIgnoreCase) || dir.IndexOf(@"\Package Cache\", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                    !Dirs.ContainsKey(dir) || programs.Contains(dir, CI) || bases.Contains(dir, CI) || !names.Add(name + "\n" + dir)) continue;
+                                if (!Regex.IsMatch(dir,@"^[A-Za-z]:\\.+") || dir.IndexOf(@"\Package Cache\", StringComparison.OrdinalIgnoreCase)>=0 ||
+                                    programs.Contains(dir,CI) || bases.Contains(dir,CI))continue;
+                                if (!dir.StartsWith(Root, StringComparison.OrdinalIgnoreCase)){
+                                    if(new DriveInfo(Path.GetPathRoot(dir)).DriveType!=DriveType.Fixed || !Directory.Exists(dir) ||
+                                       !names.Add(name+"\n"+dir))continue;
+                                    record.Dir=dir;
+                                    long kb;
+                                    long estimate=long.TryParse(Convert.ToString(k.GetValue("EstimatedSize")),out kb) && kb>0 && kb<long.MaxValue/1024?kb*1024:-1;
+                                    Pages[1].Add(new Entry(name,dir,estimate,Path.GetPathRoot(dir).Substring(0,2)+" 软件",
+                                        "大小来自安装登记。确认后启动原厂卸载程序，退出后复查 C 盘关联缓存。",4,false) {Installed=true,Record=record,External=true});
+                                    continue;
+                                }
+                                if(!Dirs.ContainsKey(dir) || !names.Add(name+"\n"+dir))continue;
                                 found.Add(dir);
+                                record.Dir = dir;
                                 Pages[1].Add(new Entry(name, dir, Dirs[dir], explicitPath ? "安装目录" : "推测位置",
-                                    (explicitPath ? "来自卸载登记。" : "根据程序图标或卸载程序推测，可能只覆盖部分文件。") + "显示目录大小，共享目录可能重复。卸载请前往系统设置。", 4) { Installed = true });
+                                    (explicitPath ? "来自卸载登记。" : "根据程序图标或卸载程序推测，可能只覆盖部分文件。") + "显示目录大小，共享目录可能重复。卸载前请保存工作。", 4) { Installed = true, Record = record });
                             }
                         } catch (Exception) { Skipped++; }
                     }
@@ -303,7 +338,7 @@ public class Scanner {
                             string label = keyItem.GetValue("DisplayName") as string;
                             if (string.IsNullOrWhiteSpace(label) || label.StartsWith("@") || label.StartsWith("ms-resource:")) label = id.Split('_')[0];
                             if (!names.Add("store:" + label)) continue;
-                            Pages[1].Add(new Entry(label, rootPath, -1, "商店应用", "已登记在 C 盘。应用安装目录受系统保护，不读取其大小。请在系统设置中管理。", 4, false) { Installed = true });
+                            Pages[1].Add(new Entry(label, rootPath, -1, "商店应用", "已登记在 C 盘。应用安装目录受系统保护，不读取其大小。仅支持移除当前用户可管理的独立应用。", 4, false) { Installed = true, PackageId=id });
                         }
                     }
                 }

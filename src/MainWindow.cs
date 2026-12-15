@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -21,9 +21,10 @@ using IOPath = System.IO.Path;
 using WpfPath = System.Windows.Shapes.Path;
 
 namespace CleanC {
-public class MainWindowController {
+public partial class MainWindowController {
     public Window Window { get; private set; }
     Scanner scan;
+    AppIcons appIcons;
     ListBox rows;
     TextBox search;
     Canvas map;
@@ -31,13 +32,13 @@ public class MainWindowController {
     Button[] navButtons = new Button[7];
     TextBlock[] navCounts = new TextBlock[7];
     WpfPath[] navIcons = new WpfPath[7];
-    Button[] chipButtons = new Button[4];
+    Button[] chipButtons = new Button[6];
 
     static readonly string[] Titles = { "垃圾清理", "已装软件", "应用数据", "大文件", "个人目录", "目录浏览", "空间地图" };
-    static readonly string[] FilterLabels = { "全部", "推荐", "可选", "保护" };
+    static readonly string[] FilterLabels = { "全部", "推荐", "可选", "保护", "深度", "受阻" };
     static readonly string[] Hints = {
-        "仅清理规则内的过期缓存，点击行查看说明与清单；锁定项绝不删除。",
-        "安装目录来自卸载登记，共享目录大小可能重复，卸载请前往系统设置。",
+        "手动删除需要单独选文件，不会随推荐清理执行。",
+        "点击「卸载」启动原厂向导，结束后复查 C 盘。其他盘大小采用登记值。",
         "按应用数据目录展示，可能含聊天记录、配置与存档，建议应用内管理。",
         "仅列出 100 MB 及以上单文件，虚拟磁盘或镜像请核对后再处理。",
         "个人用户目录仅供容量分析，请在备份后自行整理。",
@@ -76,7 +77,13 @@ public class MainWindowController {
         AssignChromeIcons();
         BuildNavRail();
         BuildFilterChips();
+        Window.SizeChanged+=(s,e)=>{
+            bool narrow=e.NewSize.Width<1060;
+            Find<Border>("SearchBoxWrap").Width=narrow?125:188;
+            foreach(var chip in chipButtons)chip.Padding=new Thickness(narrow?6:11,4,narrow?6:11,4);
+        };
         WireEvents();
+        WireFeatures();
     }
 
     void SetupAppleChrome() {
@@ -203,9 +210,9 @@ public class MainWindowController {
     }
 
     void WireEvents() {
-        B("Refresh").Click += (s, e) => { if (timer.IsEnabled && stop != null) stop.Cancel(); else Run(); };
+        B("Refresh").Click += (s, e) => { if(systemStop!=null) systemStop.Cancel(); else if (timer.IsEnabled && stop != null) stop.Cancel(); else Run(); };
         B("ExportBtn").Click += (s, e) => ExportCurrent();
-        B("Up").Click += (s, e) => Navigate(page, IOPath.GetDirectoryName(folder) ?? Scanner.Root);
+        B("Up").Click += (s, e) => Navigate(page, Scanner.ParentOf(folder) ?? Scanner.Root);
         B("Sort").Click += (s, e) => { ascending = !ascending; Render(); };
         B("SelectAuto").Click += (s, e) => Choose(true);
         B("SelectNone").Click += (s, e) => Choose(false);
@@ -216,7 +223,7 @@ public class MainWindowController {
             bool empty = search.Text.Length == 0;
             Show("Placeholder", empty);
             Show("ClearSearch", !empty);
-            Render();
+            if(page==6 && ready) { mapDelay.Stop(); mapDelay.Start(); } else Render();
         };
 
         rows.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(RowAction));
@@ -237,8 +244,8 @@ public class MainWindowController {
             var row = ItemsControl.ContainerFromElement(rows, e.OriginalSource as DependencyObject) as ListBoxItem;
             if (row != null) {
                 var item = row.DataContext as Entry;
-                if (item != null && item.Folder && !item.IsProtected) {
-                    Navigate(5, item.Path);
+                if (item != null && item.Folder && !item.IsProtected && !e.Handled) {
+                    Navigate(page == 6 ? 6 : 5, item.Path);
                     e.Handled = true;
                 }
             }
@@ -326,6 +333,7 @@ public class MainWindowController {
         if (!busy) return;
         cleanableBytes = 0;
         Show("TableHeader", false);
+        Show("MapTools", false); Show("AppTools",false); mapDelay.Stop(); mapRequest++;
         Show("Rows", false);
         Show("Map", false);
         Show("Empty", true);
@@ -342,6 +350,7 @@ public class MainWindowController {
         Find<Ellipse>("StatusDot").Fill = Color("#F59E0B");
     }
 
+    readonly Dictionary<string,string> lastSkipped=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
     async void Run() {
         if (cleaning || timer.IsEnabled) return;
         Lock(true);
@@ -352,14 +361,24 @@ public class MainWindowController {
         for (int i = 0; i < navCounts.Length; i++) navCounts[i].Text = "";
 
         scan = new Scanner();
+        foreach(var pair in lastSkipped)scan.PreviousFailures[pair.Key]=pair.Value;
+        matched = null; mapData = null;
         stop = new CancellationTokenSource();
-        T("EmptyTitle").Text = "正在只读分析 C 盘空间";
+        T("EmptyTitle").Text = pendingReview==null?"正在只读分析 C 盘空间":"正在复查 "+pendingReview.Name+" 的缓存";
         T("Hint").Text = "只读扫描  ·  跳过系统目录、硬链接与无权位置";
         T("RefreshLabel").Text = "停止";
         timer.Start();
 
         try {
-            await Task.Run(() => scan.Scan(stop.Token));
+            await Task.Run(() => {
+                scan.Scan(stop.Token);
+                Removal.CheckPackages(scan);
+                scan.Current = "读取本机应用图标";
+                appIcons = new AppIcons();
+                appIcons.Populate(scan, stop.Token);
+                var activePaths=new HashSet<string>(scan.Pages[2].Where(x=>x.AppIcon!=null).Select(x=>x.Path),StringComparer.OrdinalIgnoreCase);
+                scan.Review.RemoveAll(x=>activePaths.Contains(x.Path));
+            });
             stop.Token.ThrowIfCancellationRequested();
             timer.Stop();
             Lock(false);
@@ -372,7 +391,7 @@ public class MainWindowController {
             T("Recommended").Text = Entry.Format(cleanable.Where(x => x.Rule.Auto).Sum(x => x.Size));
 
             for (int i = 0; i < 5; i++) {
-                navCounts[i].Text = scan.Pages[i].Count.ToString();
+                navCounts[i].Text = (i==0?scan.Groups.Count:scan.Pages[i].Count).ToString();
             }
 
             Find<Ellipse>("StatusDot").Fill = Color("#10B981");
@@ -380,7 +399,8 @@ public class MainWindowController {
             T("Status").ToolTip = "已扫描可读目录合计 " + Entry.Format(scan.Dirs.ContainsKey(Scanner.Root) ? scan.Dirs[Scanner.Root] : 0);
             T("Status").Text = string.Format("{0:N0} 文件 · 跳过 {1} 处", scan.Count, scan.Skipped);
             Cleaner.WriteLog("扫描完成：读取 " + scan.Count + " 个文件，发现可清理项 " + cleanable.Count + " 个");
-            Navigate(0, Scanner.Root);
+            if (pendingReview != null) FinishReview();
+            else Navigate(0, Scanner.Root);
         } catch (Exception ex) {
             Lock(true);
             Show("Busy", false);
@@ -397,10 +417,17 @@ public class MainWindowController {
     void Navigate(int index, string path) {
         if (!ready) return;
         if (index >= 5) {
-            try { children = scan.Browse(path); }
+            try { children = index == 6 ? scan.MapChildren(path).OrderByDescending(x=>x.Size).ToList() : scan.Browse(path); appIcons.ApplyToBrowser(children); }
             catch (Exception ex) { ShowInfoDialog("无法读取目录", ex.Message); return; }
         }
+        mapRequest++;
+        mapDelay.Stop();
+        if(index!=1) programMode=0;
         page = index;
+        Show("MapTools",index==6); Show("AppTools",index==1);
+        Show("After",lastReview!=null);
+        B("Leftovers").Content="残留排查 "+scan.Review.Count;
+        T("Heading").MaxWidth=index>=5?190:320;
         folder = path;
         ascending = false;
 
@@ -429,17 +456,22 @@ public class MainWindowController {
     void Render() {
         if (!ready) return;
         string q = search.Text.Trim();
+        if(page==6) { RenderMap(q); return; }
         var src = page >= 5 ? children : scan.Pages[page];
+        if(page==1) src=ProgramView();
         IEnumerable<Entry> filtered = src;
 
         if (page == 0) {
-            if (trashFilter == 1) filtered = filtered.Where(x => x.CanClean && x.Rule.Auto);
-            else if (trashFilter == 2) filtered = filtered.Where(x => x.CanClean && !x.Rule.Auto);
-            else if (trashFilter == 3) filtered = filtered.Where(x => x.IsProtected);
+            if (trashFilter == 0) filtered = scan.Groups;
+            else if (trashFilter == 1) filtered = filtered.Where(x => x.CanClean && x.Rule.Auto);
+            else if (trashFilter == 2) filtered = scan.Optional;
+            else if (trashFilter == 3) filtered = scan.Groups.Where(x => x.IsProtected);
+            else if (trashFilter == 4) filtered = scan.CacheAudit;
+            else if(trashFilter==5)filtered=scan.Obstacles;
         }
 
         if (q.Length > 0) {
-            filtered = filtered.Where(x => new[] { x.Name, x.Path, x.Advice, x.Type }.Any(y => y != null && y.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0));
+            filtered = filtered.Where(x => x.Matches(q));
         }
 
         if (page == 0) {
@@ -466,6 +498,9 @@ public class MainWindowController {
             T("Hint").Text = "已展示 " + Entry.Format(view.Sum(x => Math.Max(0, x.Size))) + "（不含 Windows 与未读区），点击色块下钻。";
         }
 
+        if(page==0 && trashFilter==2) T("Hint").Text="按位置展示。勾选只处理规则匹配项，手动删除需另选文件。";
+        if(page==0 && trashFilter==4) T("Hint").Text="目录占用 "+Entry.Format(view.Sum(x=>x.Size))+"，可逐项手动核对文件。";
+        if(page==0 && trashFilter==5) T("Hint").Text="含未读目录、近期文件抽查受阻及上次跳过项。清理时会逐个复核。";
         B("Sort").Content = ascending ? "大小  ↑" : "大小  ↓";
         rows.ItemsSource = view;
         if (page != 6 && view.Count > 0) rows.ScrollIntoView(view[0]);
@@ -481,16 +516,26 @@ public class MainWindowController {
         UpdateSelectionSummary();
     }
 
+    List<Entry> Picked(){
+        return (page==0?view:scan.Pages[0]).SelectMany(e=>e.Group?e.Parts.AsEnumerable():new[]{e})
+            .Where(e=>e.CanClean && e.Chosen).Distinct().ToList();
+    }
+
     void UpdateSelectionSummary() {
         if (!ready) return;
-        var activeChosen = (page == 0 ? view : scan.Pages[0]).Where(x => x.CanClean && x.Chosen).ToList();
+        var activeChosen = Picked();
         T("Selection").Text = page == 0
             ? "已选 " + activeChosen.Count + " 项  ·  " + Entry.Format(activeChosen.Sum(x => x.Size))
-            : "当前视图仅用于空间分析";
+            : page==1 ? "展开查看操作" : page==6 ? "只读" : "当前视图仅用于空间分析";
         B("Clean").Content = page == 0 ? (search.Text.Trim().Length > 0 ? "清理筛选所选" : "清理所选") : "前往垃圾清理";
         B("Clean").IsEnabled = page != 0 || activeChosen.Count > 0;
         Show("SelectAuto", page == 0);
         Show("SelectNone", page == 0);
+        if(page==0 && trashFilter>=4) {
+            Show("SelectNone",false);Show("SelectAuto",false);
+            T("Selection").Text=trashFilter==5?"只读核对":"按目录核对";
+            B("Clean").Content="返回清理";B("Clean").IsEnabled=true;
+        }
     }
 
     void Choose(bool auto) {
@@ -498,6 +543,7 @@ public class MainWindowController {
         foreach (var x in scan.Pages[0]) {
             if (x.CanClean) x.Chosen = auto && x.Rule.Auto;
         }
+        foreach(var group in scan.Groups.Concat(scan.Optional))group.RefreshSelection();
         search.Clear();
         UpdateSelectionSummary();
     }
@@ -509,7 +555,8 @@ public class MainWindowController {
         if (x == null) return;
 
         if (b is CheckBox) {
-            x.Chosen = ((CheckBox)b).IsChecked == true;
+            x.Selection = ((CheckBox)b).IsChecked;
+            foreach(var group in scan.Groups.Concat(scan.Optional))group.RefreshSelection();
             UpdateSelectionSummary();
             return;
         }
@@ -518,7 +565,10 @@ public class MainWindowController {
             switch ((string)b.Tag) {
                 case "browse": Navigate(5, x.Path); break;
                 case "locate": Locate(x); break;
-                case "settings": Process.Start("ms-settings:appsfeatures"); break;
+                case "contents": Inspect(x); break;
+                case "manual": ManualDelete(x); break;
+                case "uninstall": StartRemoval(x); break;
+                case "review": Inspect(x); break;
                 case "details": ShowListDialog(x.Name, x.Caption, x.Rule.Files.Select(f => f.Info), false); break;
             }
         } catch (Exception ex) {
@@ -535,7 +585,7 @@ public class MainWindowController {
             (x.IsFile ? "/select," : "") + "\"" + x.Path + "\"");
     }
 
-    void ExportCurrent() {
+    async void ExportCurrent() {
         if (!ready || view == null || view.Count == 0) {
             ShowInfoDialog("导出提示", "当前视图暂无可导出内容。");
             return;
@@ -548,12 +598,16 @@ public class MainWindowController {
         };
         if (dlg.ShowDialog(Window) != true) return;
         try {
-            Cleaner.ExportCsv(dlg.FileName, view);
-            Cleaner.WriteLog("导出 CSV (" + view.Count + " 项): " + dlg.FileName);
-            ShowInfoDialog("导出完成", "已保存 " + view.Count + " 条记录（UTF-8 BOM）：\n" + dlg.FileName);
+            var export=view.AsEnumerable();
+            int count=view.Count;
+            if(page==6 && matched!=null){count=matched.Count; export=matched.Select(f=>f.Row());}
+            B("ExportBtn").IsEnabled=false;
+            await Task.Run(()=>Cleaner.ExportCsv(dlg.FileName,export));
+            Cleaner.WriteLog("导出 CSV (" + count + " 项): " + dlg.FileName);
+            ShowInfoDialog("导出完成", "已保存 " + count + " 条记录（UTF-8 BOM）：\n" + dlg.FileName);
         } catch (Exception ex) {
             ShowInfoDialog("导出失败", ex.Message);
-        }
+        }finally{ B("ExportBtn").IsEnabled=ready; }
     }
 
     Window CreateSheet(string title, double width, double height, bool resizable) {
@@ -574,7 +628,7 @@ public class MainWindowController {
         return d;
     }
 
-    bool ShowListDialog(string title, string note, IEnumerable<string> lines, bool confirm) {
+    bool ShowListDialog(string title, string note, IEnumerable<string> lines, bool confirm, string confirmLabel = "确认永久删除") {
         var d = CreateSheet(title, Math.Min(820, Window.ActualWidth - 48), Math.Min(540, Window.ActualHeight - 32), true);
         d.MinWidth = 500; d.MinHeight = 300;
 
@@ -601,7 +655,7 @@ public class MainWindowController {
 
         if (confirm) {
             var okBtn = new Button {
-                Content = "确认永久删除",
+                Content = confirmLabel,
                 Background = Color("#FF3B30"),
                 BorderBrush = Color("#FF3B30"),
                 Foreground = Brushes.White,
@@ -716,11 +770,14 @@ public class MainWindowController {
         grid.Children.Add(b);
     }
 
-    async void Clean() {
+    void Clean() {
         if (!ready) return;
-        if (page != 0) { Navigate(0, Scanner.Root); return; }
+        if (page != 0 || trashFilter>=4) { trashFilter=0; StyleFilterChips(); Navigate(0, Scanner.Root); return; }
 
-        var picked = view.Where(x => x.CanClean && x.Chosen).ToList();
+        var picked = Picked();
+        CleanPicked(picked);
+    }
+    async void CleanPicked(List<Entry> picked) {
         if (picked.Count == 0) return;
 
         var list = picked.SelectMany(x => new[] { "▶ " + x.Name + "    (" + x.Display + ")    " + x.Caption }
@@ -739,16 +796,19 @@ public class MainWindowController {
         long freeBefore = 0;
         try { freeBefore = new DriveInfo("C").AvailableFreeSpace; } catch { }
 
+        lastSkipped.Clear();
         int done = 0, skip = 0;
         long sum = 0;
         try {
             await Task.Run(() => {
                 foreach (var item in picked) {
                     foreach (var file in item.Rule.Files) {
-                        if (Cleaner.Remove(scan, item.Rule, file)) {
+                        string reason;
+                        if (Cleaner.Remove(scan, item.Rule, file,out reason)) {
                             done++;
                             sum += file.Bytes;
                         } else {
+                            lastSkipped[file.Path]=reason;
                             skip++;
                         }
                     }
@@ -778,12 +838,8 @@ public class MainWindowController {
     void Draw() {
         if (!ready || page != 6 || view == null) return;
         map.Children.Clear();
-        var data = view.Where(x => x.Size > 0).ToList();
-        if (data.Count > 120) {
-            var other = new Entry("其余 " + (data.Count - 119) + " 项", folder, data.Skip(119).Sum(x => x.Size), "合计", "", 8);
-            data = data.Take(119).ToList();
-            data.Add(other);
-        }
+        if(mapData==null)return;
+        var data = mapData.Where(x=>x.Size>0).ToList();
         Tile(data, 0, data.Count, 0, 0, map.ActualWidth, map.ActualHeight);
     }
 
@@ -828,9 +884,8 @@ public class MainWindowController {
             tile.MouseEnter += (s, e) => tile.Opacity = 0.88;
             tile.MouseLeave += (s, e) => tile.Opacity = 1.0;
             tile.MouseLeftButtonUp += (s, e) => {
-                if (entry.Type == "合计") Navigate(5, folder);
-                else if (entry.Folder) Navigate(6, entry.Path);
-                else { Navigate(5, folder); search.Text = entry.Name; }
+                if (entry.Folder) Navigate(6, entry.Path);
+                else { recursive=false; search.Clear(); Render(); entry.Open = true; rows.ScrollIntoView(entry); }
             };
             Canvas.SetLeft(tile, left);
             Canvas.SetTop(tile, top);

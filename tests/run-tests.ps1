@@ -11,6 +11,11 @@ $refs = @('WindowsBase', 'PresentationCore', 'PresentationFramework') | ForEach-
     (Join-Path $root 'src\Icons.cs') `
     (Join-Path $root 'src\Models.cs') `
     (Join-Path $root 'src\Cleaner.cs') `
+    (Join-Path $root 'src\Discovery.cs') `
+    (Join-Path $root 'src\Evidence.cs') `
+    (Join-Path $root 'src\Manual.cs') `
+    (Join-Path $root 'src\CacheScan.cs') `
+    (Join-Path $root 'src\Inventory.cs') `
     (Join-Path $root 'src\Engine.cs')
 
 if ($LASTEXITCODE -ne 0) { throw '测试编译失败' }
