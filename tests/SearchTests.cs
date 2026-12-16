@@ -143,6 +143,9 @@ class SearchTests {
         var system=scan.Index.Search(Scanner.Root,@"windows\system32",0,false,CancellationToken.None);
         Check(system.Files.Any(f=>f.Full.Equals(@"C:\Windows\System32",StringComparison.OrdinalIgnoreCase)),"folder path match");
         Check(scan.WindowsAreas.Count>0&&scan.WindowsAreas.All(row=>!row.PathSelectable&&row.IsProtected),"Windows inventory read only");
+        var area=scan.WindowsAreas.First(x=>x.Folder&&scan.Dirs.ContainsKey(x.Path));
+        var inside=scan.MapChildren(Scanner.ParentOf(area.Path)).Single(x=>x.Path.Equals(area.Path,StringComparison.OrdinalIgnoreCase));
+        Check(inside.WindowsItem&&inside.DirectoryDetail.Contains(area.Name)&&!inside.PathSelectable,"Windows area label on map");
         Console.WriteLine("PASS {0} areas, {1} protected files, {2} unread/links",scan.WindowsAreas.Count,scan.Files.Count(f=>f.SystemArea),scan.Unread.Count);
         var snapshot=scan.Index.Handle;
         scan.Dispose();

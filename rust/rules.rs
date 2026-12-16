@@ -555,6 +555,106 @@ impl Roots {
             .unwrap_or_else(|| name.to_owned())
     }
 }
+// Only these current-user shell and shader cache layouts may be attributed
+// to Windows. A directory name such as "Cache" never grants this exception.
+fn windows_payload(relative_dir: &str, name: &str) -> Option<&'static str> {
+    if relative_dir == r"microsoft\windows\explorer" {
+        if re!(r"^thumbcache_(?:[0-9]{2,4}|wide|wide_alternate|sr|exif|custom_stream)\.db$")
+            .is_match(name)
+        {
+            return Some("缩略图缓存");
+        }
+        if re!(r"^iconcache_(?:[0-9]{2,4}|wide|wide_alternate|custom_stream)\.db$").is_match(name) {
+            return Some("图标缓存");
+        }
+    }
+    if re!(r"^d3dscache(?:\\[0-9a-f]{16})?$").is_match(relative_dir)
+        && re!(r"^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.dxcache$").is_match(name)
+    {
+        return Some("DirectX 缓存");
+    }
+    None
+}
+
+pub fn shell_cache(idx: &Index, i: usize) -> bool {
+    let f = &idx.files[i];
+    let local = env_path("LOCALAPPDATA");
+    !local.is_empty()
+        && idx.dirs[f.dir].lower == join(&local, r"microsoft\windows\explorer")
+        && windows_payload(r"microsoft\windows\explorer", &f.name).is_some()
+}
+
+fn add_windows_caches(
+    idx: &Index,
+    local: &str,
+    groups: &mut Vec<Group>,
+    allowed: &mut [u8],
+    now: u64,
+) {
+    if local.is_empty() {
+        return;
+    }
+    let mut by_kind = std::collections::BTreeMap::<(usize, &str), Vec<usize>>::new();
+    for (id, d) in idx.dirs.iter().enumerate() {
+        if d.boundary || d.range.is_empty() {
+            continue;
+        }
+        let Some(rel) = d
+            .lower
+            .strip_prefix(local)
+            .and_then(|s| s.strip_prefix('\\'))
+        else {
+            continue;
+        };
+        if rel != r"microsoft\windows\explorer"
+            && rel != "d3dscache"
+            && !rel.starts_with("d3dscache\\")
+        {
+            continue;
+        }
+        let root = if rel.starts_with("d3dscache\\") {
+            d.parent
+        } else {
+            id
+        };
+        for i in d.range.clone() {
+            let f = &idx.files[i];
+            if f.flags & (BLOCK | 2 | 0x80000000) != 0
+                || f.bytes == 0
+                || f.modified == 0
+                || f.created == 0
+                || f.modified.max(f.created) > now - 7 * DAY
+            {
+                continue;
+            }
+            if let Some(kind) = windows_payload(rel, &f.name) {
+                by_kind.entry((root, kind)).or_default().push(i);
+                allowed[i] = OPTIONAL;
+            }
+        }
+    }
+    if by_kind.is_empty() {
+        return;
+    }
+    // Prevent any overlap with generic GPU detection, including on rescan.
+    let ids: HashSet<_> = by_kind.values().flatten().copied().collect();
+    for g in groups.iter_mut() {
+        g.files.retain(|i| !ids.contains(i));
+    }
+    groups.retain(|g| !g.files.is_empty());
+    for ((dir, kind), files) in by_kind {
+        groups.push(Group {
+            dir,
+            kind,
+            owner: "Windows".into(),
+            keywords: format!("Windows Win 系统缓存 {kind}"),
+            files,
+            temp: false,
+            protected: false,
+        });
+    }
+}
+
 // Evidence can describe many locations. Only verified disposable payloads
 // cross the authorization boundary. In particular a Temp path, a file name or
 // a recommendation from the detection pass cannot on its own grant deletion.
@@ -593,6 +693,7 @@ pub fn classify(idx: &Index) -> (Vec<Group>, Vec<u8>) {
         }
         group.protected = group.files.iter().all(|&i| allowed[i] == 0);
     }
+    add_windows_caches(idx, &local, &mut groups, &mut allowed, now);
     (groups, allowed)
 }
 
@@ -1019,6 +1120,48 @@ mod tests {
             detect(&idx).1,
             [AUTO, OPTIONAL, OPTIONAL, OPTIONAL, 0, 0, 0, MANUAL]
         );
+    }
+    #[test]
+    fn windows_caches_are_narrow_disjoint_and_optional() {
+        const SHADER: &str = "01234567-89ab-cdef-0123-456789abcdef.dxcache";
+        let mut idx = fixture(&[
+            (
+                r"D3DSCache\0123456789abcdef",
+                &[SHADER, "other.dxcache", "personal.txt"],
+            ),
+            (
+                r"Microsoft\Windows\Explorer",
+                &[
+                    "thumbcache_256.db",
+                    "iconcache_16.db",
+                    "thumbcache_idx.db",
+                    "other.db",
+                    "thumbcache_32.db",
+                    "thumbcache_64.db",
+                ],
+            ),
+            (r"D3DSCache\Documents", &[SHADER]),
+            (r"Microsoft\Windows\Other", &["thumbcache_256.db"]),
+        ]);
+        idx.dirs[idx.files[3].dir].system = true;
+        idx.files[7].modified = now();
+        idx.files[8].flags = 0x400;
+        let (groups, levels) = classify(&idx);
+        assert_eq!(
+            levels,
+            [OPTIONAL, 0, 0, OPTIONAL, OPTIONAL, 0, 0, 0, 0, 0, 0]
+        );
+        for i in [0, 3, 4] {
+            let owners = groups
+                .iter()
+                .filter(|g| g.files.contains(&i))
+                .map(|g| g.owner.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(owners, ["Windows"]);
+        }
+        idx.allowed = levels;
+        assert!(!idx.protected(3));
+        assert!(idx.protected(5));
     }
     #[test]
     fn only_old_regenerable_payloads_are_authorized() {

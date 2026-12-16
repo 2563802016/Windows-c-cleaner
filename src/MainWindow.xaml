@@ -812,7 +812,7 @@
                   </Border>
 
                   <!-- Standard / Branch Row -->
-                  <Grid Height="56" Background="Transparent" Margin="{Binding Indent}" Cursor="Hand" Tag="expand" Visibility="{Binding StandardRow,Converter={StaticResource vis}}">
+                  <Grid Height="{Binding RowHeight}" Background="Transparent" Margin="{Binding Indent}" Cursor="Hand" Tag="expand" Visibility="{Binding StandardRow,Converter={StaticResource vis}}">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="22"/>
                       <ColumnDefinition Width="26"/>
@@ -848,8 +848,8 @@
                           Data="M7,11 V7 A5,5 0 0 1 17,7 V11 M5,11 H19 A2,2 0 0 1 21,13 V20 A2,2 0 0 1 19,22 H5 A2,2 0 0 1 3,20 V13 A2,2 0 0 1 5,11 Z"/>
 
                     <!-- Icon Badge -->
-                    <Grid Grid.Column="2" Width="32" Height="32" HorizontalAlignment="Left">
-                      <Image Width="28" Height="28" Source="{Binding AppIcon}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <Grid Grid.Column="2" Width="{Binding IconSize}" Height="{Binding IconSize}" HorizontalAlignment="Left">
+                      <Image Width="{Binding IconSize}" Height="{Binding IconSize}" Source="{Binding AppIcon}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                       <Border CornerRadius="8" Background="{Binding Tint}">
                         <Border.Style>
                           <Style TargetType="Border">
@@ -870,7 +870,7 @@
                     <!-- Name + Subtitle -->
                     <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,14,0">
                       <TextBlock FontWeight="SemiBold" Foreground="#1D1D1F" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" FontSize="13"/>
-                      <TextBlock Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding LocationsText}" Foreground="#86868B" FontSize="11.5" Margin="0,2,0,0"/>
+                      <TextBlock Visibility="{Binding ShowSubtitle,Converter={StaticResource vis}}" Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" ToolTip="{Binding LocationsText}" Foreground="#86868B" FontSize="11.5" Margin="0,2,0,0"/>
                     </StackPanel>
 
                     <!-- Type -->
@@ -895,12 +895,10 @@
                   <!-- Bulk Selection Strip -->
                   <Border Visibility="{Binding ShowBulkSelection,Converter={StaticResource vis}}" Margin="34,2,4,6" Padding="12,7" CornerRadius="8" Background="#F4F6F8" BorderBrush="#E5E7EB" BorderThickness="1">
                     <DockPanel>
-                      <Button DockPanel.Dock="Left" Tag="selectManual" Content="{Binding ManualAction}" IsEnabled="{Binding HasManual}" Style="{StaticResource SoftAmberBtn}" Margin="0,0,6,0"
-                              ToolTip="只切换本软件当前筛选结果中的需确认项，包含尚未展开的路径。此操作不会删除文件。"/>
-                      <Button DockPanel.Dock="Left" Tag="selectOptional" Content="{Binding OptionalAction}" IsEnabled="{Binding HasOptional}" Style="{StaticResource SoftGreenBtn}" Margin="0,0,6,0"
-                              ToolTip="只切换本软件当前筛选结果中的可选清理文件，保留推荐和需确认项的选择。"/>
+                      <Button DockPanel.Dock="Left" Tag="selectOptional" Content="{Binding OptionalAction}" Visibility="{Binding HasOptional,Converter={StaticResource vis}}" Style="{StaticResource SoftGreenBtn}" Margin="0,0,6,0"
+                              ToolTip="只切换本软件当前筛选结果中的可选清理文件，保留推荐项的选择。"/>
                       <Button DockPanel.Dock="Left" Tag="selectAll" Content="{Binding AllAction}" Style="{StaticResource MiniBtn}" Padding="11,4.5" Margin="0,0,12,0"
-                              ToolTip="切换本软件当前筛选结果中的全部可选项，包含推荐、可选清理和需确认项。只读项不受影响。"/>
+                              ToolTip="切换本软件当前筛选结果中的全部可选项，包括推荐与可选缓存。"/>
                       <TextBlock Text="{Binding BulkSummary}" VerticalAlignment="Center" FontSize="11.5" Foreground="#61616B" TextTrimming="CharacterEllipsis"/>
                     </DockPanel>
                   </Border>

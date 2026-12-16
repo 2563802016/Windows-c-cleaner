@@ -6,7 +6,7 @@
 - `rust/index.rs` 保存父目录编号和文件元数据，自底向上汇总占用。磁盘报告寻道开销时优先串行深度遍历，其他情况由 Rayon 分批处理。系统区和隐藏项目在同一棵目录树中。链接及离线目录只记录自身。
 - `rust/query.rs` 和 `rust/search.rs` 处理搜索语法、名称去重、拼音、增量匹配和排序。空间地图直接查询索引，其他视图把当前行和软件别名送给 Rust 批量匹配。WPF 负责业务分组、勾选、分页和显示。
 - `rust/inventory.rs` 读取卸载登记、商店应用登记和程序目录。软件别名帮助分组。缓存识别使用目录结构和文件格式，未登记的软件也能识别。
-- `rust/rules.rs` 先识别所有可解释的目录和文件特征，再独立计算删除权限。仅允许经核验的浏览器缓存数据和图形缓存，创建及修改时间均需满七天。一般 Temp 文件、日志、系统维护数据和仅靠名称推断的文件锁定。
+- `rust/rules.rs` 先识别所有可解释的目录和文件特征，再独立计算删除权限。仅允许经核验的浏览器、图形和资源管理器缓存，创建及修改时间均需满七天。当前用户 D3DSCache 下限定格式的着色器文件、Explorer 下的缩略图及图标缓存按 Windows 分组，默认不勾选。一般 Temp 文件、日志、系统维护数据和仅靠名称推断的文件锁定。
 - `rust/clean.rs` 只接受当前全盘扫描的文件编号和权限级别。删除时检查 Windows 资源保护、路径组件、最终路径、硬链接数、创建时间、修改时间、大小和属性。在同一独占句柄上提交删除，冲突时跳过。
 - `rust/report.rs` 分批写入带 BOM 的 UTF-8 CSV 和运行日志。导出会转义引号、换行和公式前缀。
 - `rust/related.rs` 根据软件登记、目录和缓存来源计算关联位置与残留线索。`rust/removal.rs` 负责桌面软件和商店包的卸载资格、确认后的登记复核、启动和退出状态。卸载只接受原扫描中的软件编号。
@@ -16,7 +16,7 @@
 
 使用仓库根目录的 `Cargo.lock`。本机验证使用 Windows x64 GNU Rust 工具链和 MinGW 链接器。运行 README 中的构建脚本会生成单个 CleanC.exe。首次使用将内嵌 DLL 按内容哈希写到 `%LOCALAPPDATA%\CleanC\Engine`，校验 SHA-256 后加载。运行端不需要 Rust 工具链。修改原生记录格式时同步检查 Rust 发布顺序与 C# 读取顺序。
 
-`cargo test --release --locked` 检查模拟目录和隔离样本。实际索引对比使用 `tests/run-search.ps1`。Ref 列为字面文件名匹配，Index 和 Repeat 列为首次和重复检索。`tests/run-search.ps1 -Delta` 检查临时样本增删、移动、改名和大小改变。`tests/run-discovery.ps1` 验证 Windows 分类、地图、全盘查询、分页、锁定和切换筛选时取消勾选。`run-tests.ps1` 与 `run-repeat-cleanup.ps1` 直接运行 Rust 测试，后者会在隔离目录里模拟文件占用、扫描后变更及再次清理。
+`cargo test --release --locked` 检查模拟目录和隔离样本。实际索引对比使用 `tests/run-search.ps1`。Ref 列为字面文件名匹配，Index 和 Repeat 列为首次和重复检索。`tests/run-search.ps1 -Delta` 检查临时样本增删、移动、改名和大小改变。`tests/run-discovery.ps1` 验证可选文件与清理列表的一致性、单行折叠与展开、Windows 分组、地图、全盘查询、分页、锁定和切换筛选时取消勾选。`run-tests.ps1` 与 `run-repeat-cleanup.ps1` 直接运行 Rust 测试，后者会在隔离目录里模拟文件占用、扫描后变更及再次清理。
 
 ## 本地数据
 

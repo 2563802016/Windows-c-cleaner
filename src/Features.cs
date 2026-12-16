@@ -179,6 +179,12 @@ public partial class MainWindowController {
         return scan.Related(x).Hints.Select(h=>"同名软件设置（只读，可能共享）    "+h);
     }
     void Inspect(Entry x){
+        if(x.IsLocation){
+            var filesForCleanup=x.Evidence.OrderByDescending(f=>f.Size);
+            if(ShowListDialog("文件明细",x.Name+"  ·  "+x.Type+"  ·  "+x.SelectableCount+" 个可清理文件  ·  "+x.PathSize,
+                filesForCleanup.Select(f=>"可清理    "+Entry.Format(f.Size)+"    "+f.Full),true,"核对可清理文件"))SelectRemaining(x.Parts);
+            return;
+        }
         var rows=x.Group?x.Sources:x.AuditOnly?new List<Entry>{x}:scan.ReviewFor(x).ToList();
         var dirs=rows.Where(d=>d.Evidence==null).Select(d=>d.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var exact=rows.Where(d=>d.Evidence!=null).SelectMany(d=>d.Evidence).ToList();

@@ -106,13 +106,13 @@ public partial class Scanner : IDisposable {
         var row=new Entry(owner,path,files.Sum(f=>f.Size),kind,note,locked?8:6){
             OwnerLabel=owner,AuditOnly=!locked,IsProtected=locked,Evidence=files};
         string keyword=kind=="诊断日志"?"日志":kind=="应用缓存"?"缓存":kind;
-        row.SearchTerms=owner+keyword+" "+aliases+" "+(owner=="微信"?"WeChat Weixin xwechat WeChat"+keyword+" Weixin"+keyword:"");
+        row.SearchTerms=row.Keywords=owner+keyword+" "+aliases+" "+(owner=="微信"?"WeChat Weixin xwechat WeChat"+keyword+" Weixin"+keyword:"");
         if(kind=="诊断日志"||n<128)row.SearchTerms+=" "+string.Join(" ",files.Select(f=>f.Name));
         CacheAudit.Add(row);sources.Add(row);
         if(locked)return;
         foreach(var batch in files.Where(f=>f.Level>=2).GroupBy(f=>f.Level)){
             var r=new Rule{Owner=owner,Name=owner+" · "+kind,Root=path,Kind=kind,Why=note,Auto=batch.Key==3,Style=1,
-                Days=batch.Key==3?7:0,TempTree=temp&&batch.Key==3};
+                Days=7,TempTree=temp&&batch.Key==3};
             if(temp&&!r.Auto)r.RecentTemp=true;
             foreach(var file in batch){
                 var c=new Candidate{Source=file,Path=file.Full,Bytes=file.Size,Stamp=file.Stamp-DateTime.FromFileTimeUtc(0).Ticks};
@@ -223,7 +223,7 @@ public partial class Scanner : IDisposable {
                 IsProtected=main.IsProtected,AuditOnly=!main.IsProtected,Parts=dirs.SelectMany(d=>d.Parts).ToList(),Sources=dirs});
         }
         Groups.AddRange(Pages[0].Where(e=>e.IsProtected));
-        IndexManual();
+        IndexLocations();
         foreach(var page in Pages)page.Sort((a,b)=>a.IsProtected!=b.IsProtected?(a.IsProtected?1:-1):b.Size.CompareTo(a.Size));
         CacheAudit.Sort((a,b)=>b.Size.CompareTo(a.Size));
     }

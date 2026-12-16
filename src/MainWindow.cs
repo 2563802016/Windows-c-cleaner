@@ -32,10 +32,10 @@ public partial class MainWindowController {
     Button[] navButtons = new Button[8];
     TextBlock[] navCounts = new TextBlock[8];
     WpfPath[] navIcons = new WpfPath[8];
-    Button[] chipButtons = new Button[6];
+    Button[] chipButtons = new Button[3];
 
     static readonly string[] Titles = { "垃圾清理", "已装软件", "应用数据", "大文件", "个人目录", "目录浏览", "空间地图", "C 盘文件" };
-    static readonly string[] FilterLabels = { "全部", "推荐", "可选", "保护", "缓存", "Windows" };
+    static readonly string[] FilterLabels = { "全部", "推荐", "可选" };
     static readonly string[] Hints = {
         "仅允许清理已核验且满 7 天的缓存。",
         "点击「卸载」启动原厂向导，结束后复查 C 盘。其他盘大小采用登记值。",
@@ -429,16 +429,23 @@ public partial class MainWindowController {
         }
     }
 
+    void ApplyIcons(Dictionary<Entry,ImageSource> images){
+        foreach(var pair in images)pair.Key.AppIcon=pair.Value;
+        if(appTree)foreach(var node in roots)
+            node.AppIcon=node.Children.Select(e=>e.AppIcon).FirstOrDefault(i=>i!=null);
+    }
+
     async void LoadIcons(Scanner snapshot,CancellationToken token){
         // Shell calls may be slow. Publish only completed, frozen images on the UI thread.
         var icons=new AppIcons();
         try {
+            var quick=await Task.Run(()=>icons.CleanupIcons(snapshot,token),token);
+            if(token.IsCancellationRequested || snapshot!=scan)return;
+            ApplyIcons(quick);
             var images=await Task.Run(()=>icons.Populate(snapshot,token),token);
             if(token.IsCancellationRequested || snapshot!=scan)return;
             appIcons=icons;
-            foreach(var pair in images)pair.Key.AppIcon=pair.Value;
-            if(appTree)foreach(var node in roots)
-                node.AppIcon=node.Children.Select(e=>e.AppIcon).FirstOrDefault(i=>i!=null);
+            ApplyIcons(images);
             if(page>=5 && children!=null)icons.ApplyToBrowser(children);
             if(page>=6 && view!=null)icons.ApplyToBrowser(view);
             var active=new HashSet<string>(snapshot.Pages[2].Where(x=>x.AppIcon!=null).Select(x=>x.Path),StringComparer.OrdinalIgnoreCase);
@@ -507,9 +514,6 @@ public partial class MainWindowController {
             if (trashFilter == 0) filtered = scan.AppLocations;
             else if (trashFilter == 1) filtered = scan.Recommended;
             else if (trashFilter == 2) filtered = scan.Optional;
-            else if (trashFilter == 3) filtered = scan.AppLocations.Where(x => x.IsProtected || !x.PathSelectable);
-            else if (trashFilter == 4) filtered = scan.AppLocations.Where(x=>x.PathSelectable);
-            else if(trashFilter==5){filtered=scan.WindowsAreas;appIcons.ApplyToBrowser(filtered);}
         }
 
         if (q.Length > 0) {
@@ -544,8 +548,6 @@ public partial class MainWindowController {
         }
 
         if(page==0 && trashFilter==2) T("Hint").Text="可按位置勾选，清理后应用可能需要重新生成缓存。";
-        if(page==0 && trashFilter==4) T("Hint").Text="匹配占用 "+Entry.Format(view.Sum(x=>x.Size))+"，可勾选 "+Entry.Format(view.Sum(x=>x.SelectableBytes))+"。请核对文件。";
-        if(windowsTab) T("Hint").Text="仅统计可读取的逻辑大小，非可释放空间。双击目录进入地图。";
         B("Sort").Content = q.Length>0 && rankRows?"相关性":(appTree?"可勾选":"大小")+(ascending?"  ↑":"  ↓");
         BindRows(q);
 
@@ -582,11 +584,6 @@ public partial class MainWindowController {
             T("Selection").Text=n==0?"仅可勾选已核验缓存":"已选 "+n+" 个缓存 · "+Entry.Format(selectedCaches.Values.Sum(x=>x.Size));
             B("Clean").Content="清理所选缓存";
             B("Clean").IsEnabled=n>0;
-        }
-        if(page==0 && trashFilter==5) {
-            Show("SelectNone",false);Show("SelectAuto",false);
-            T("Selection").Text="Windows · 只读";
-            B("Clean").Content="返回清理";B("Clean").IsEnabled=true;
         }
     }
 
@@ -1059,7 +1056,7 @@ public partial class MainWindowController {
             if(activeSearch==null&&selectedCaches.Count>0)CleanPicked(selectedCaches.Values.ToList());
             return;
         }
-        if (page != 0 || windowsTab) { trashFilter=0; StyleFilterChips(); Navigate(0, Scanner.Root); return; }
+        if (page != 0) { trashFilter=0; StyleFilterChips(); Navigate(0, Scanner.Root); return; }
 
         var picked = Picked();
         CleanPicked(picked,view.Where(x=>x.ManualMarked).ToList(),view.Count(e=>e.CheckedBytes>0 || e.ManualMarked));

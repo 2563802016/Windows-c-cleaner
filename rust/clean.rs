@@ -13,13 +13,29 @@ use windows_sys::Win32::Storage::FileSystem::*;
 unsafe extern "system" {
     fn SfcIsFileProtected(unused: *mut std::ffi::c_void, path: *const u16) -> i32;
 }
+fn valid_path(path: &str) -> bool {
+    if !path.starts_with("C:\\")
+        || path.encode_utf16().count() > 255
+        || path[3..].contains([':', '/', '\0'])
+        || path[3..]
+            .split('\\')
+            .any(|s| s.is_empty() || s.ends_with(['.', ' ']))
+    {
+        return false;
+    }
+    true
+}
+
 // Fail closed before exposing an item to selection. Delete repeats all
 // identity checks under the same exclusive handle as the disposition call.
 pub fn preflight(idx: &Index, i: usize) -> Result<(), &'static str> {
     let path = idx.full(i);
     let f = &idx.files[i];
+    if idx.protected(i) || !valid_path(&path) {
+        return Err("受保护属性");
+    }
     let h = fs::OpenOptions::new()
-        .access_mode(FILE_READ_ATTRIBUTES)
+        .access_mode(FILE_READ_ATTRIBUTES | DELETE)
         .share_mode(0)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
@@ -50,14 +66,7 @@ pub fn remove(idx: &Index, i: usize, level: u8) -> i32 {
     }
     let path = idx.full(i);
     let f = &idx.files[i];
-    if !path.starts_with("C:\\")
-        || path.encode_utf16().count() > 255
-        || path[3..].contains([':', '/', '\0'])
-        || path[3..]
-            .split('\\')
-            .any(|s| s.is_empty() || s.ends_with(['.', ' ']))
-        || f.flags & BLOCK != 0
-    {
+    if !valid_path(&path) || f.flags & BLOCK != 0 {
         return 1;
     }
     let wide: Vec<_> = path.encode_utf16().chain([0]).collect();

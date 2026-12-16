@@ -52,12 +52,12 @@ public partial class Scanner {
             FolderStats info;
             Index.TryStats(p,out info);
             bool missing=Unavailable.Contains(p)&&info.Files==0;
-            yield return new Entry(Path.GetFileName(p),p,missing?-1:a,"文件夹",missing?"当前权限无法列出目录内容。":"双击进入下一级。地图仅供查看。",5){
+            yield return WithWindowsDetail(new Entry(Path.GetFileName(p),p,missing?-1:a,"文件夹",missing?"当前权限无法列出目录内容。":"双击进入下一级。地图仅供查看。",5){
                 MapOnly=!normal,NotRead=missing,DirectoryDetail=info.Detail,
                 Modified=info.Modified==0?0:info.Modified/10000000-11644473600L
-            };
+            });
         }
-        foreach(var f in Index.FilesIn(dir))yield return f.Row();
+        foreach(var f in Index.FilesIn(dir))yield return WithWindowsDetail(f.Row());
     }
     internal IEnumerable<IndexedFile> InspectFiles(IEnumerable<string> roots){
         return roots.Where(Dirs.ContainsKey).SelectMany(Index.Below).Where(f=>!f.SystemArea).Distinct();

@@ -8,6 +8,16 @@ public partial class Scanner {
     // These are disjoint directory scopes. No Rule, manual association or uninstall
     // registration is ever attached to a Windows inventory row.
     public readonly List<Entry> WindowsAreas=new List<Entry>();
+    readonly Dictionary<string,Entry> windowsByPath=new Dictionary<string,Entry>(CI);
+    Entry WithWindowsDetail(Entry row){
+        Entry area;
+        if(!windowsByPath.TryGetValue(row.Path,out area))return row;
+        row.WindowsGroup=area.WindowsGroup;
+        row.SearchTerms=area.SearchTerms;
+        row.DirectoryDetail=area.Name+" · "+(row.DirectoryDetail??area.Type);
+        row.Note=area.Note;
+        return row;
+    }
     void Area(string group,string title,string path,string note){
         FolderStats stats;
         bool found=Index.TryStats(path,out stats);
@@ -59,7 +69,7 @@ public partial class Scanner {
         Area(diag,"蓝屏转储",win+@"\Minidump","用于排查系统故障。");
         Area(diag,"内核实时报告",win+@"\LiveKernelReports","设备和内核故障转储。");
         Area(diag,"应用崩溃转储",Local+@"\CrashDumps","当前用户的程序故障转储。");
-        Area(storage,"DirectX 着色器缓存",Local+@"\D3DSCache","双击进入地图，已核验且超过 7 天的着色器缓存可逐个选择。");
+        Area(storage,"DirectX 着色器缓存",Local+@"\D3DSCache","可在垃圾清理的 Windows 组中选择通过检查的着色器缓存。");
         Area(storage,"Windows 搜索索引",Shared+@"\Microsoft\Search\Data","本地搜索的内容索引、属性和数据库。");
         Area(storage,"系统临时目录",win+@"\Temp","系统服务和安装程序的临时工作区。");
         Area(storage,"预读取记录",win+@"\Prefetch","系统管理的程序启动记录。");
@@ -77,6 +87,7 @@ public partial class Scanner {
                 WindowsGroup=storage,IsProtected=true,SearchTerms="Windows 系统 "+storage
             });
         }
+        foreach(var area in WindowsAreas)windowsByPath[area.Path]=area;
     }
 }
 }

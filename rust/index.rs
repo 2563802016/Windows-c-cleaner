@@ -260,7 +260,8 @@ fn excluded(path: &str, local: &str, roam: &str) -> bool {
 impl Index {
     pub fn protected(&self, i: usize) -> bool {
         let f = &self.files[i];
-        self.dirs[f.dir].system
+        (self.dirs[f.dir].system
+            && !(self.allowed.get(i) == Some(&rules::OPTIONAL) && rules::shell_cache(self, i)))
             || f.flags & (rules::BLOCK | 2 | 0x80000000) != 0
             || (f.dir == 0 && (BOOT_FILE.is_match(&f.name) || f.name.starts_with('$')))
             || f.name.eq_ignore_ascii_case("desktop.ini")

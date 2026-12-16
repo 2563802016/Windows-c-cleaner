@@ -50,6 +50,21 @@ internal sealed class AppIcons {
     // Shell icons are shared by category or extension. USEFILEATTRIBUTES avoids
     // opening the original file, including offline files and shortcuts.
     readonly Dictionary<string,ImageSource> shellCache=new Dictionary<string,ImageSource>(CI);
+    ImageSource WindowsIcon(){
+        const string key="<windows>";
+        ImageSource image;
+        if(shellCache.TryGetValue(key,out image))return image;
+        IntPtr icon=IntPtr.Zero;
+        try{
+            ExtractIconEx(Path.Combine(Environment.SystemDirectory,"slui.exe"),1,out icon,IntPtr.Zero,1);
+            if(icon==IntPtr.Zero)ExtractIconEx(Path.Combine(Environment.SystemDirectory,"imageres.dll"),31,out icon,IntPtr.Zero,1);
+            if(icon==IntPtr.Zero)return null;
+            var bitmap=Imaging.CreateBitmapSourceFromHIcon(icon,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
+            bitmap.Freeze();
+            return shellCache[key]=bitmap;
+        }catch{return null;}
+        finally{if(icon!=IntPtr.Zero)DestroyIcon(icon);}
+    }
     internal ImageSource ShellIcon(Entry item){
         string ext=item.Folder?"":Path.GetExtension(item.Name);
         if(ext.Length>24||ext.IndexOfAny(Path.GetInvalidFileNameChars())>=0)ext="";
@@ -208,10 +223,23 @@ internal sealed class AppIcons {
         }
     }
 
-    public Dictionary<Entry,ImageSource> Populate(Scanner scan, CancellationToken token) {
+    // Resolve cleanup rows first, without waiting for AppsFolder or large files.
+    public Dictionary<Entry,ImageSource> CleanupIcons(Scanner scan,CancellationToken token) {
         var images=new Dictionary<Entry,ImageSource>();
         try { Index(scan); }
         catch (Exception) { /* Icon discovery must not interrupt the disk scan. */ }
+        foreach(var row in scan.AppLocations.Concat(scan.Optional).Concat(scan.Recommended).Distinct()){
+            token.ThrowIfCancellationRequested();
+            string owner=row.OwnerLabel;
+            var image=owner=="Windows"?WindowsIcon():Lookup(scan.OwnerName(owner)??owner)??Lookup(owner);
+            if(image!=null)images[row]=image;
+        }
+        return images;
+    }
+
+    public Dictionary<Entry,ImageSource> Populate(Scanner scan, CancellationToken token) {
+        var images=new Dictionary<Entry,ImageSource>();
+        try { ReadApps(); } catch (Exception) { /* Shell unavailable: keep file icons. */ }
         for (int page=0; page<=3; page++) {
             foreach (Entry entry in scan.Pages[page]) {
                 token.ThrowIfCancellationRequested();
@@ -230,6 +258,7 @@ internal sealed class AppIcons {
         }
         foreach(var row in scan.AppLocations.Concat(scan.Optional).Concat(scan.Recommended)){
             ImageSource image;
+            if(row.OwnerLabel=="Windows")continue;
             if(!images.TryGetValue(row.Sources[0],out image))image=Lookup(row.OwnerLabel);
             if(image!=null)images[row]=image;
         }
@@ -248,7 +277,6 @@ internal sealed class AppIcons {
             string baseName = Regex.Replace(pair.Key, @"\s+(?:\(?\d+\..*|版本.*)$", "");
             if (!sources.ContainsKey(Key(baseName))) sources[Key(baseName)] = pair.Value;
         }
-        try { ReadApps(); } catch (Exception) { /* Shell unavailable: keep file icons. */ }
     }
 }
 }

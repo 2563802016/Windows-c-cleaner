@@ -10,44 +10,24 @@ public partial class Scanner {
     public readonly List<Entry> Optional=new List<Entry>();
     public readonly List<Entry> AppLocations=new List<Entry>();
     public readonly List<Entry> Recommended=new List<Entry>();
-    Entry Location(Entry source,List<Entry> parts,bool manual){
-        var row=new Entry(source.Name,source.Path,source.Size,source.Type,source.Note,6,false){
-            IsLocation=true, Sources=new List<Entry>{source},Parts=parts,AuditOnly=!source.IsProtected,
-            IsProtected=source.IsProtected,SearchTerms=source.SearchTerms,ManualCount=manual?source.ManualCount:0,
+    Entry Location(Entry source,List<Entry> parts){
+        // Keep shared check states, but expose only the current filter's files.
+        var files=parts.SelectMany(x=>x.Rule.Files).Select(x=>x.Source).ToList();
+        return new Entry(source.Name,source.Path,parts.Sum(p=>p.Size),source.Type,source.Note,6,false){
+            IsLocation=true,Sources=new List<Entry>{source},Parts=parts,AuditOnly=true,Evidence=files,
+            SearchTerms=source.Keywords+" "+string.Join(" ",files.Select(f=>f.Name)),
             OwnerLabel=source.OwnerLabel??source.Name
         };
-        if(manual && source.CanManual){
-            manualFiles[row]=manualFiles[source];
-            row.ManualBytes=manualFiles[source].Sum(f=>f.Size);
-        }
-        return row;
     }
-    internal void IndexManual(){
-        // Keep one location per physical source. Rule instances share selection across views.
-        foreach(var source in Groups.SelectMany(g=>g.Group?g.Sources.AsEnumerable():new[]{g}).Distinct()){
-            var all=Location(source,source.Parts,true);
+    internal void IndexLocations(){
+        foreach(var source in CacheAudit.Where(e=>!e.IsProtected&&e.Parts.Count!=0)){
+            var all=Location(source,source.Parts);
             AppLocations.Add(all);
-            if(source.IsProtected)continue;
             var recommended=source.Parts.Where(e=>e.Rule.Auto).ToList();
             var optional=source.Parts.Where(e=>!e.Rule.Auto).ToList();
-            if(recommended.Count>0)Recommended.Add(Location(source,recommended,false));
-            if(optional.Count>0 || (source.Parts.Count==0 && source.CanManual))
-                Optional.Add(recommended.Count==0?all:Location(source,optional,true));
+            if(recommended.Count>0)Recommended.Add(optional.Count==0?all:Location(source,recommended));
+            if(optional.Count>0)Optional.Add(recommended.Count==0?all:Location(source,optional));
         }
-        foreach(var group in Groups){
-            if(!group.AuditOnly || group.IsProtected)continue;
-            foreach(var source in group.Sources){
-                HashSet<IndexedFile> files;
-                if(!manualFiles.TryGetValue(source,out files))continue;
-                foreach(var file in files)Register(group,file);
-            }
-        }
-    }
-    void Register(Entry row,IndexedFile file){
-        HashSet<IndexedFile> files;
-        if(!manualFiles.TryGetValue(row,out files))manualFiles[row]=files=new HashSet<IndexedFile>();
-        files.Add(file);
-        row.ManualCount=files.Count;
     }
     internal bool Permits(Entry row,IndexedFile file){
         HashSet<IndexedFile> files;

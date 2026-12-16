@@ -31,7 +31,7 @@ public class Entry : INotifyPropertyChanged {
     public bool PathSelectable {get{return Selectable || ManualPath;}}
     public bool ShowBulkSelection {get{return IsBranch && Open && Children!=null && Children.Any(x=>x.IsLocation && x.PathSelectable);}}
     public bool HasManual {get{return ShowBulkSelection && Children.Any(x=>x.ManualPath);}}
-    public bool HasOptional {get{return ShowBulkSelection && Children.Any(x=>x.HasOptionalParts);}}
+    public bool HasOptional {get{return ShowBulkSelection && Children.Any(x=>x.HasOptionalParts) && Children.Any(x=>x.Parts.Any(p=>p.Rule.Auto));}}
     public bool HasOptionalParts {get{return IsLocation && Selectable && Parts.Any(p=>!p.Rule.Auto);}}
     public bool AllManualMarked {get{return HasManual && Children.All(x=>!x.ManualPath || x.ManualMarked);}}
     public bool AllOptionalMarked {get{return HasOptional && Children.Where(x=>x.HasOptionalParts).All(x=>x.Parts.All(p=>p.Rule.Auto || p.Chosen));}}
@@ -58,8 +58,8 @@ public class Entry : INotifyPropertyChanged {
     public string PathTitle {get{
         if(IsLocation && Parts.Any(p=>p.Rule.RecentTemp))
             return Path+(Parts.Any(p=>p.Rule.TempTree)?"   （含全部子目录）":"   （含子目录，不含推荐项）");
-        if(!IsLocation || Sources[0].Evidence==null)return Path;
-        return Path+"   （"+(PathSelectable?SelectableCount+" 个可选文件":Sources[0].Evidence.Count+" 个只读文件")+"）";
+        if(!IsLocation || Evidence==null)return Path;
+        return Path+"   （"+(PathSelectable?SelectableCount+" 个可选文件":Evidence.Count+" 个只读文件")+"）";
     }}
     public string PathAdvice {get{return ManualPath?"需确认":Selectable?Advice:"只读";}}
     public string PathSize {get{return PathSelectable?Format(SelectableBytes):"—";}}
@@ -71,6 +71,10 @@ public class Entry : INotifyPropertyChanged {
     public int Limit=20;
     public string BranchKey;
     public List<Entry> Children,SummaryParts;
+    public bool Compact {get;set;}
+    public bool ShowSubtitle {get{return !Compact||Open;}}
+    public double RowHeight {get{return ShowSubtitle?56:34;}}
+    public double IconSize {get{return Compact?22:28;}}
     public bool IsBranch {get{return BranchKey!=null;}}
     public int TreeLevel {get;set;}
     public System.Windows.Thickness Indent {get{return new System.Windows.Thickness(TreeLevel*22,0,0,0);}}
@@ -89,7 +93,7 @@ public class Entry : INotifyPropertyChanged {
     public string PackageId {get;set;}
     public bool StoreReady {get;set;}
     public bool CanUninstall { get { return !IsReview && Installed && Advice == "按需卸载" && (StoreReady || (Record != null && !string.IsNullOrEmpty(Record.FileName))); } }
-    internal int ManualCount;
+    internal int ManualCount {get;set;}
     public bool CanManual {get{return AuditOnly && !IsProtected && !MapOnly && ManualCount>0;}}
     public bool ManualButton {get{return CanManual && !Selectable;}}
     public bool ShowAdvice { get { return !CanUninstall && !ManualButton; } }
@@ -110,6 +114,7 @@ public class Entry : INotifyPropertyChanged {
 
     public List<IndexedFile> Evidence;
     public string SearchTerms;
+    internal string Keywords;
     internal bool SearchDirectory,NotRead;
     internal string DirectoryDetail,WindowsGroup;
     public bool WindowsItem {get{return WindowsGroup!=null;}}
@@ -161,7 +166,7 @@ public class Entry : INotifyPropertyChanged {
 
     public bool Open {
         get { return open; }
-        set { if (open != value) { open = value; Notify("Open");Notify("DetailsOpen");if(IsBranch){Notify("Advice");RefreshBulkSelection();} } }
+        set { if (open != value) { open = value; Notify("Open");Notify("DetailsOpen");Notify("RowHeight");Notify("ShowSubtitle");if(IsBranch){Notify("Advice");RefreshBulkSelection();} } }
     }
 
     public double Bar {
