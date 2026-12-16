@@ -78,7 +78,8 @@ public partial class Scanner {
         Area(diag,"应用崩溃转储",Local+@"\CrashDumps","当前用户的程序故障转储。");
         Area(storage,"DirectX 着色器缓存",Local+@"\D3DSCache","可在垃圾清理的 Windows 组中选择通过检查的着色器缓存。");
         Area(storage,"Windows 搜索索引",Shared+@"\Microsoft\Search\Data","本地搜索的内容索引、属性和数据库。");
-        Area(storage,"系统临时目录",win+@"\Temp","系统服务和安装程序的临时工作区。");
+        foreach(string name in new[]{"Temp","SystemTemp"})
+            Area(storage,"系统临时目录 · "+name,Path.Combine(win,name),"系统服务和安装程序的临时工作区。","系统临时文件 "+name);
         Area(storage,"预读取记录",win+@"\Prefetch","系统管理的程序启动记录。");
         Area(storage,"资源管理器缓存",Local+@"\Microsoft\Windows\Explorer","图标和缩略图缓存。");
         Area(storage,"回收站",Root+"$Recycle.Bin","可能含需要恢复的个人文件。");

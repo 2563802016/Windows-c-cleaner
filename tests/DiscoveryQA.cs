@@ -154,6 +154,24 @@ class QA {
        Check(list.Items.Cast<Entry>().Any(x=>x.Name=="Windows"&&x.IsBranch&&!x.ShowSubtitle),"search Windows in all stays compact");
        box.Clear();
    }
+   string systemTemp=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"SystemTemp");
+   long systemBytes;
+   if(scan.Dirs.TryGetValue(systemTemp,out systemBytes)&&systemBytes>0){
+       foreach(string query in new[]{"SystemTemp",systemTemp,"系统临时文件"}){
+           box.Text=query;w.UpdateLayout();
+           var parent=list.Items.Cast<Entry>().Single(x=>x.Name=="Windows");
+           var location=parent.Children.Single(x=>x.Path.Equals(systemTemp,StringComparison.OrdinalIgnoreCase));
+           Check(location.ManualPath&&location.Selection==false&&location.Type=="系统临时文件"&&scan.Optional.Contains(location)&&!scan.Recommended.Contains(location),"SystemTemp manual only "+query);
+           if(query=="系统临时文件"){
+               var expand=p.GetType().GetMethod("ToggleBranch",flags);
+               expand.Invoke(p,new object[]{parent});w.UpdateLayout();
+               save("systemtemp");
+               expand.Invoke(p,new object[]{parent});
+               Console.WriteLine("SystemTemp "+location.SelectableCount+" files "+location.Display+" of "+Entry.Format(systemBytes));
+           }
+       }
+       box.Clear();
+   }
    foreach(var target in new[]{@"C:\Program Files (x86)\Microsoft\Edge\Application",@"C:\Windows\SoftwareDistribution","安装包","Edge旧版","Windows更新包","lghub","Edge"}){
        box.Text=target;w.UpdateLayout();
 

@@ -117,6 +117,7 @@ pub fn prepare(idx: &mut Index) {
     let mut installed = vec![false; idx.dirs.len()];
     let mut payload = vec![false; idx.dirs.len()];
     idx.app_core = vec![false; idx.files.len()];
+    let windows = env_path("WINDIR");
     let mut metadata = Vec::new();
     for (id, d) in idx.dirs.iter().enumerate() {
         installed[id] = installed[d.parent]
@@ -145,7 +146,13 @@ pub fn prepare(idx: &mut Index) {
             }
         }
         let kind = match d.lower.as_str() {
-            r"c:\windows\temp" => Some("系统临时文件"),
+            _ if !d.boundary
+                && !windows.is_empty()
+                && idx.dirs[d.parent].lower == windows
+                && matches!(leaf.as_str(), "temp" | "systemtemp") =>
+            {
+                Some("系统临时文件")
+            }
             r"c:\windows\softwaredistribution\download" => Some("更新下载包"),
             r"c:\programdata\package cache" => Some("安装包缓存"),
             _ => None,
@@ -204,6 +211,9 @@ pub fn prepare(idx: &mut Index) {
                 "Windows",
                 "Windows更新包 Windows Update SoftwareDistribution",
             ),
+            _ if idx.dirs[dir].leaf().eq_ignore_ascii_case("SystemTemp") => {
+                ("Windows", "系统临时文件 Windows SystemTemp")
+            }
             _ => ("Windows", "系统临时文件 Windows Temp"),
         };
         add_group(idx, dir, owner, kind, keywords, files);
@@ -246,6 +256,61 @@ pub fn prepare(idx: &mut Index) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn system_temp_includes_children_but_not_lookalikes() {
+        let windows = env_path("WINDIR");
+        let mut idx = Index::default();
+        for (parent, leaf) in [
+            (0, r"C:\"),
+            (0, &windows),
+            (1, "SyStEmTeMp"),
+            (2, "Cache"),
+            (1, "SystemTempBackup"),
+            (1, "System32"),
+            (5, "SystemTemp"),
+        ] {
+            let id = idx.dirs.len();
+            let path = if id < 2 {
+                leaf.to_owned()
+            } else {
+                join(&idx.dirs[parent].path, leaf)
+            };
+            let mut d = Dir::new(path, parent, id != 0);
+            if id > 0 {
+                idx.dirs[parent].children.push(id);
+            }
+            d.range = id..id + 1;
+            idx.dirs.push(d);
+            idx.files.push(File {
+                name: "payload".into(),
+                dir: id,
+                bytes: 100,
+                created: 1,
+                modified: 1,
+                flags: 0,
+            });
+        }
+        idx.allowed = vec![0; idx.files.len()];
+        idx.groups.push(Group {
+            dir: 3,
+            owner: "Cache".into(),
+            kind: "应用缓存",
+            keywords: String::new(),
+            files: vec![3],
+            temp: false,
+            protected: true,
+        });
+        prepare(&mut idx);
+        assert_eq!(idx.allowed, [0, 0, MANUAL, MANUAL, 0, 0, 0]);
+        assert_eq!(idx.groups.len(), 1);
+        let g = &idx.groups[0];
+        assert_eq!(
+            (g.dir, g.owner.as_str(), g.kind, g.temp),
+            (2, "Windows", "系统临时文件", false)
+        );
+        assert_eq!(g.files.len(), 2);
+        assert!(idx.protected(4) && idx.protected(6));
+    }
     #[test]
     fn protected_and_manual_paths_are_disjoint() {
         let mut idx = Index::default();

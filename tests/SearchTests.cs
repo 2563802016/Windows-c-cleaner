@@ -168,6 +168,16 @@ class SearchTests {
                 Console.WriteLine("Old runtime rows "+old.Count);
             }
         }
+        string tempPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"SystemTemp");
+        if(scan.Dirs.ContainsKey(tempPath)){
+            var tempFiles=scan.Index.Below(tempPath).ToList();
+            var tempRows=scan.AppLocations.Where(x=>x.Path.Equals(tempPath,StringComparison.OrdinalIgnoreCase)).ToList();
+            Check(tempFiles.All(f=>f.Level==0||f.Level==1),"SystemTemp never recommended");
+            Check(new HashSet<IndexedFile>(tempRows.SelectMany(x=>x.Evidence)).SetEquals(tempFiles.Where(f=>f.Level==1)),"SystemTemp coverage");
+            Check(tempRows.All(x=>x.ManualPath&&!x.ManualMarked&&x.OwnerLabel=="Windows"),"SystemTemp ownership");
+            Check(scan.WindowsAreas.Any(x=>x.Path.Equals(tempPath,StringComparison.OrdinalIgnoreCase)),"SystemTemp map");
+            Console.WriteLine("PASS SystemTemp indexed {0}, manual {1}, {2}",tempFiles.Count,tempFiles.Count(f=>f.Level==1),Entry.Format(tempFiles.Sum(f=>f.Size)));
+        }
         var oldReleases=scan.AppLocations.Where(x=>x.Type.EndsWith("旧版")).ToList();
         Console.WriteLine("Active versions excluded at cleanup: "+string.Join(", ",scan.ActiveVersions(oldReleases.SelectMany(x=>x.Evidence))));
         Check(oldReleases.All(x=>x.ManualPath&&!x.ManualMarked&&!scan.Recommended.Contains(x)),"Old versions never recommended");

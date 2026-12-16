@@ -29,6 +29,7 @@ public partial class Scanner {
             row.ManualBytes=row.Size;
             row.SearchTerms+=" 待确认 需确认";
             if(source.Type.EndsWith("旧版",StringComparison.Ordinal))row.Note="旧版本可能仍在使用，关闭相关软件后再确认。共享文件不一定能释放对应大小。";
+            else if(source.Type=="系统临时文件")row.Note="包含子目录中的临时文件。请确认系统更新和软件安装已完成。";
             else if(source.Type=="安装包缓存")row.Note="删除可能影响软件修复、更新和卸载，请确认原始安装包可用。";
             else if(source.Type=="更新下载包")row.Note="仅在 Windows 更新完成后清理。系统可能会重新下载。";
             else if(source.Type!="下载的安装包")row.Note="请确认文件不再需要。";
