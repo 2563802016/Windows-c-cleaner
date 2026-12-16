@@ -144,9 +144,9 @@ class SearchTests {
         var review=scan.AppLocations.Where(x=>x.ManualPath).ToList();
         var reviewed=review.SelectMany(x=>scan.ManualList(x)).ToList();
         Check(new HashSet<IndexedFile>(reviewed).SetEquals(scan.Files.Where(f=>f.Level==1)),"Manual scope");
-        Check(reviewed.Distinct().Count()==reviewed.Count&&reviewed.All(f=>!f.CacheSelectable&&!f.SystemArea),"Review only once");
+        Check(reviewed.Distinct().Count()==reviewed.Count&&reviewed.All(f=>!f.SystemArea),"Review only once");
         Check(scan.AppLocations.All(x=>x.PathSelectable&&x.Evidence.All(f=>f.Level>0&&!f.SystemArea)),"Only selectable paths");
-        Check(scan.Files.Where(f=>f.CacheSelectable).All(f=>f.Level>=2),"Cache scope");
+        Check(scan.Files.Where(f=>f.CacheSelectable).All(f=>f.Level>=1),"Cache scope");
         Console.WriteLine("Cleanup rows {0}, optional {1}, review {2}, reviewed files {3}, Temp files {4}",scan.AppLocations.Count,scan.Optional.Count(x=>!x.ManualPath),review.Count,reviewed.Count,scan.AppLocations.Where(x=>x.Type=="临时文件").Sum(x=>x.SelectableCount));
         Check(scan.Index.Below(Scanner.Root).Distinct().Count()==scan.Files.Count,"System index scope");
         foreach(string path in new[]{@"C:\ProgramData\LGHUB\cache",@"C:\Program Files (x86)\Microsoft\Edge\Application",@"C:\Windows\SoftwareDistribution",@"C:\ProgramData\Package Cache"}){
@@ -156,11 +156,21 @@ class SearchTests {
             Check(files.Count==referenceSet.Count&&referenceSet.SetEquals(files),"Full path search "+path);
             if(files.Count==0)continue;
             Console.WriteLine("PASS {0} files {1} {2} denied {3}",path,files.Count,Entry.Format(files.Sum(f=>f.Size)),files.Count(f=>f.Denied));
-            var matches=scan.CleanupRows.Where(x=>x.Path.Equals(path,StringComparison.OrdinalIgnoreCase)).ToList();
+            var matches=scan.AppLocations.Where(x=>x.Path.Equals(path,StringComparison.OrdinalIgnoreCase)).ToList();
             if(path.Contains("LGHUB")){
                 Check(matches.Sum(x=>x.Size)==files.Sum(f=>f.Size)&&matches.SelectMany(x=>x.Evidence).Distinct().Count()==files.Count,"Cache inventory in main list");
-            }else if(path.Contains("Edge"))Check(files.All(f=>f.Level==0),"Managed runtime excluded from deletion");
+            }else if(path.Contains("Package Cache")){
+                Check(matches.Count==1&&matches[0].Type=="安装包缓存"&&matches[0].ManualPath&&matches[0].Selection==false,"Package Cache is a review-only installation source");
+            }else if(path.Contains("Edge")){
+                var old=scan.AppLocations.Where(x=>Scanner.Under(x.Path,path)).ToList();
+                Check(old.All(x=>x.Type.EndsWith("旧版")&&x.ManualPath&&x.Selection==false),"Only confirmed obsolete releases");
+                Check(files.Where(f=>f.Level>0).All(f=>old.Any(x=>Scanner.Under(f.Full,x.Path))),"Active release excluded");
+                Console.WriteLine("Old runtime rows "+old.Count);
+            }
         }
+        var oldReleases=scan.AppLocations.Where(x=>x.Type.EndsWith("旧版")).ToList();
+        Console.WriteLine("Active versions excluded at cleanup: "+string.Join(", ",scan.ActiveVersions(oldReleases.SelectMany(x=>x.Evidence))));
+        Check(oldReleases.All(x=>x.ManualPath&&!x.ManualMarked&&!scan.Recommended.Contains(x)),"Old versions never recommended");
         var system=scan.Index.Search(Scanner.Root,@"windows\system32",0,false,CancellationToken.None);
         Check(system.Files.Any(f=>f.Full.Equals(@"C:\Windows\System32",StringComparison.OrdinalIgnoreCase)),"folder path match");
         Check(scan.WindowsAreas.Count>0&&scan.WindowsAreas.All(row=>!row.PathSelectable&&row.IsProtected),"Windows inventory read only");

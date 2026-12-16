@@ -12,6 +12,7 @@ mod patterns;
 mod related;
 mod removal;
 mod report;
+mod review;
 mod rules;
 use index::Index;
 use std::panic::catch_unwind;
@@ -113,6 +114,11 @@ fn publish(idx: &Index, emit: Emit) -> Option<()> {
         b.number(4);
         b.text(path);
         b.text(reason);
+        b.maybe()?;
+    }
+    for &id in &idx.busy {
+        b.number(13);
+        b.number(id);
         b.maybe()?;
     }
     for &id in &idx.denied {

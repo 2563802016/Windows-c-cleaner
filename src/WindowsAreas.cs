@@ -38,18 +38,6 @@ public partial class Scanner {
         };
         WindowsAreas.Add(row);
     }
-    internal List<Entry> ManagedMatches(string q){
-        var rows=WindowsAreas.Where(x=>x.Folder&&x.Size>0&&!x.NotRead&&x.WindowsGroup!="Edge 版本").ToList();
-        if(q.Length==0)return rows.Where(x=>x.Name.Contains("Windows Update")
-            ||x.Name=="Windows 更新下载"||x.Name.Contains("安装包缓存")||x.Name=="Windows Installer 缓存"
-            ||x.Name=="系统临时目录").ToList();
-        string path=q.Trim('"').Replace('/','\\').TrimEnd('\\');
-        if(path.Length>=2&&path[1]==':')return rows.Where(x=>Under(x.Path,path)||Under(path,x.Path)).ToList();
-        string key=q.Replace(" ","");
-        return rows.Where(x=>x.Name.Replace(" ","").IndexOf(key,StringComparison.OrdinalIgnoreCase)>=0
-            ||x.Path.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0
-            ||x.SearchTerms.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0).ToList();
-    }
     void BuildWindowsAreas(){
         string win=Known(Environment.SpecialFolder.Windows);
         const string update="Windows 更新与交付优化",install="安装与系统组件",security="Windows Defender",

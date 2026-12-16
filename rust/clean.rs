@@ -26,7 +26,7 @@ fn valid_path(path: &str) -> bool {
     true
 }
 
-// Fail closed before exposing an item to selection. Delete repeats all
+// Check recommendation eligibility. Deletion repeats all
 // identity checks under the same exclusive handle as the disposition call.
 pub fn preflight(idx: &Index, i: usize) -> Result<(), &'static str> {
     let path = idx.full(i);
@@ -64,12 +64,15 @@ pub fn preflight(idx: &Index, i: usize) -> Result<(), &'static str> {
 }
 // A file ID has meaning only within its immutable snapshot. No caller-supplied path.
 pub fn remove(idx: &Index, i: usize, level: u8) -> i32 {
-    if !matches!(
-        level,
-        crate::rules::MANUAL | crate::rules::OPTIONAL | crate::rules::AUTO
-    ) || idx.allowed.get(i) != Some(&level)
+    // Level 4 is an explicit single-file request from the disk view only.
+    if !matches!(level, 1..=4)
+        || idx.allowed.get(i) != Some(&(if level == 4 { 0 } else { level }))
         || idx.protected(i)
     {
+        return 1;
+    }
+    let old_root = idx.old_edge.get(&i);
+    if old_root.is_some_and(|&root| !crate::review::obsolete(idx, root)) {
         return 1;
     }
     let path = idx.full(i);
@@ -109,7 +112,7 @@ pub fn remove(idx: &Index, i: usize, level: u8) -> i32 {
     if unsafe { GetFileInformationByHandle(raw, &mut info) } == 0 {
         return 7;
     }
-    if info.nNumberOfLinks != 1 {
+    if info.nNumberOfLinks != 1 && old_root.is_none() {
         return 8;
     }
     let mut out = [0u16; 512];
@@ -205,6 +208,13 @@ mod tests {
         fs::write(&p, b"new").unwrap();
         assert_eq!(remove(&idx, 0, OPTIONAL), 6);
         assert_eq!(fs::read(&p).unwrap(), b"new");
+        idx.files[0] = File::read("fixture.tmp".into(), 0, &fs::metadata(&p).unwrap());
+        idx.allowed[0] = 0;
+        idx.app_core = vec![true];
+        assert_ne!(remove(&idx, 0, 4), 0);
+        idx.app_core[0] = false;
+        assert_eq!(remove(&idx, 0, 4), 0);
+        fs::write(&p, b"manual").unwrap();
         idx.files[0] = File::read("fixture.tmp".into(), 0, &fs::metadata(&p).unwrap());
         idx.allowed[0] = crate::rules::MANUAL;
         assert_ne!(remove(&idx, 0, OPTIONAL), 0);

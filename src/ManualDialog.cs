@@ -116,7 +116,9 @@ public partial class MainWindowController {
             lastSkipped.Clear();
             int done=0;long sum=0;
             await Task.Run(()=>{
+                var active=scan.ActiveVersions(picked);
                 foreach(var f in picked){
+                    if(active.Any(root=>Scanner.Under(f.Parent,root))){lastSkipped[f.Full]="旧版本仍在使用，请关闭相关软件后重试";continue;}
                     string why;
                     if(Cleaner.RemoveManual(scan,row,f,out why)){done++;sum+=f.Size;}
                     else lastSkipped[f.Full]=why;

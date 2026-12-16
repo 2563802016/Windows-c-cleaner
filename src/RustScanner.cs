@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Diagnostics;
 using System.Text;
 using System.Linq;
 using System.Collections.Generic;
@@ -189,6 +190,7 @@ public partial class Scanner : IDisposable {
                                 Review.Add(new Entry(Path.GetFileName(path),path,Dirs[path],"待核对数据","发现缓存、日志或更新目录，没有同名的安装登记。异名软件、便携版及其他盘软件仍可能使用它。不能据此认定已卸载。",6){IsReview=true});
                                 break;
                             }
+                            case 13:Files[r.ReadInt32()].Busy=true;break;
                             case 12:Files[r.ReadInt32()].Denied=true;break;
                             case 11:{
                                 string path=paths[r.ReadInt32()],product=ReadText(r);
@@ -222,6 +224,30 @@ public partial class Scanner : IDisposable {
         Index=new FileIndex(snapshot,paths,Files){Totals=totals};
         Unavailable.UnionWith(missed);
         BuildWindowsAreas();
+    }
+    // A previous WebView runtime can remain live after an update. Recheck
+    // immediately before a batch and skip the entire affected version.
+    internal HashSet<string> ActiveVersions(IEnumerable<IndexedFile> selection){
+        var roots=edgeVersions.Where(v=>v.Item3).Select(v=>v.Item1).ToList();
+        var blocked=new HashSet<string>(CI);
+        if(roots.Count==0||!selection.Any(f=>roots.Any(r=>Under(f.Parent,r))))return blocked;
+        foreach(string name in new[]{"msedge","msedgewebview2"}){
+            foreach(var proc in Process.GetProcessesByName(name)){
+                using(proc){
+                    try{
+                        foreach(ProcessModule module in proc.Modules){
+                            if(!CI.Equals(module.ModuleName,"msedge.dll")&&!CI.Equals(module.ModuleName,name+".exe"))continue;
+                            string dir=Path.GetDirectoryName(module.FileName);
+                            foreach(var root in roots){
+                                if(Under(dir,root)||(root.IndexOf(@"\EdgeCore\",StringComparison.OrdinalIgnoreCase)>=0&&CI.Equals(Path.GetFileName(dir),Path.GetFileName(root))))blocked.Add(root);
+                            }
+                        }
+                    }catch(InvalidOperationException){/* Process has exited. */}
+                    catch(System.ComponentModel.Win32Exception){blocked.UnionWith(roots);}
+                }
+            }
+        }
+        return blocked;
     }
     public void Scan(CancellationToken token){
         Current="正在只读分析 C 盘空间";
@@ -284,10 +310,10 @@ public static partial class Cleaner {
         }.Select(s=>(s??"").Replace('\0',' ')))+"\0"));
     }
     static readonly string[] Reasons={"","未通过安全复核","Windows 资源保护","链接或目录已变化","文件被占用","权限不足","扫描后文件已变化","无法读取文件信息","硬链接保护","最终路径不一致","文件删除失败"};
-    static bool RemoveItem(Scanner scan,IndexedFile file,out string reason){
+    static bool RemoveItem(Scanner scan,IndexedFile file,out string reason,bool explicitFile=false){
         reason=Reasons[1];
-        if(file==null||file.Level==0||file.SystemArea||file.Id<0||file.Id>=scan.Files.Count||file!=scan.Files[file.Id])return false;
-        int result=Native.Remove(scan.Snapshot,file.Id,file.Level);
+        if(file==null||(!explicitFile&&file.Level==0)||file.SystemArea||file.Id<0||file.Id>=scan.Files.Count||file!=scan.Files[file.Id])return false;
+        int result=Native.Remove(scan.Snapshot,file.Id,file.Level==0?(byte)4:file.Level);
         reason=Reasons[result];return result==0;
     }
     internal static bool RemoveManual(Scanner scan,Entry row,IndexedFile file,out string reason){
@@ -297,9 +323,9 @@ public static partial class Cleaner {
     }
     public static bool Remove(Scanner scan,Rule rule,Candidate file,out string reason){
         reason=Reasons[1];
-        if(rule==null||file==null||file.Source==null||file.Source.Level!=(rule.Auto?3:2)||
+        if(rule==null||file==null||file.Source==null||(!rule.Individual&&file.Source.Level!=(rule.Auto?3:2))||
             file.Path!=file.Source.Full||file.Bytes!=file.Source.Size||!Scanner.Under(file.Path,rule.Root))return false;
-        return RemoveItem(scan,file.Source,out reason);
+        return RemoveItem(scan,file.Source,out reason,rule.Individual);
     }
 }
 }

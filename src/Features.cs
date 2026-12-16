@@ -25,20 +25,20 @@ public partial class MainWindowController {
     int mapSort;
     bool recursive,showSimilar;
 
-    readonly Dictionary<int,Entry> selectedCaches=new Dictionary<int,Entry>();
+    readonly Dictionary<int,Entry> selectedFiles=new Dictionary<int,Entry>();
     void ResetCacheSelection(){
-        foreach(var item in selectedCaches.Values)item.Selection=false;
-        selectedCaches.Clear();
+        foreach(var item in selectedFiles.Values)item.Selection=false;
+        selectedFiles.Clear();
     }
-    void EnableCaches(IEnumerable<Entry> items){
+    void EnableFiles(IEnumerable<Entry> items){
         foreach(var row in items){
             if(row.FileId<0||row.NotRead||row.MapOnly)continue;
             var f=scan.Files[row.FileId];
-            if(!f.CacheSelectable||f.SystemArea)continue;
-            row.Rule=new Rule{Owner="文件检索",Root=f.Parent,Auto=f.Level==3,Kind="应用缓存",Days=f.Level==3?7:0};
+            if(f.SystemArea)continue;
+            row.Rule=new Rule{Owner="文件检索",Root=f.Parent,Auto=false,Individual=true,Kind=f.CacheSelectable?"应用缓存":"手动选择",Days=f.Level==3?7:0};
             row.Rule.Files.Add(new Candidate{Source=f,Path=f.Full,Bytes=f.Size,Stamp=f.Stamp-DateTime.FromFileTimeUtc(0).Ticks});
-            row.Note="已核验的可重建缓存。删除后应用可能需要重新下载或生成。";
-            row.Selection=selectedCaches.ContainsKey(f.Id);
+            row.Note=f.CacheSelectable?"缓存可能需要重新生成。":"逐个确认文件用途，删除后可能无法恢复。";
+            row.Selection=selectedFiles.ContainsKey(f.Id);
         }
     }
     List<IndexedFile> matched;
@@ -138,7 +138,7 @@ public partial class MainWindowController {
         if(!ready||page<6)return;
         int n=matched==null?children.Count:matched.Count;
         view=matched==null?children:matched.Skip(offset).Take(PageSize).Select(f=>f.Row()).ToList();
-        EnableCaches(view);
+        EnableFiles(view);
         appIcons.ApplyToBrowser(view);
         T("CountText").Text=n.ToString("N0")+" 项";
         Find<TextBox>("PageInput").Text=(n==0?0:1+offset/PageSize).ToString();T("PageNo").Text="/ "+((n+PageSize-1)/PageSize);
@@ -179,12 +179,6 @@ public partial class MainWindowController {
         return scan.Related(x).Hints.Select(h=>"同名软件设置（只读，可能共享）    "+h);
     }
     void Inspect(Entry x){
-        if(x.Inventory){
-            if(x.Evidence==null){Navigate(6,x.Path);return;}
-            ShowListDialog(x.Name+" · 缓存明细",x.Path+"  ·  "+x.Display+"  ·  "+x.Note,
-                x.Evidence.OrderByDescending(f=>f.Size).Select(f=>(f.Denied?"权限不足":"只读")+"    "+f.DisplaySize+"    "+f.Full),false);
-            return;
-        }
         if(x.ManualPath){
             if(ShowListDialog("待确认文件",x.Name+"  ·  "+x.Type+"  ·  "+x.SelectableCount+" 个文件  ·  "+x.PathSize,
                 scan.ManualList(x).Select(f=>"需确认    "+Entry.Format(f.Size)+"    "+f.Full),true,"选文件"))ManualDelete(x);

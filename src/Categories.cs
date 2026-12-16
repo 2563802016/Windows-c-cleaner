@@ -70,7 +70,7 @@ public partial class MainWindowController {
             Limit=searching?int.MaxValue:20,
             AppIcon=!appTree?null:items.Select(e=>e.AppIcon).FirstOrDefault(i=>i!=null)
         };
-        if(appTree)items=items.OrderByDescending(e=>e.WindowsItem&&e.Type.Contains("旧版"))
+        if(appTree)items=items.OrderByDescending(e=>e.Type.Contains("旧版"))
             .ThenByDescending(e=>e.WindowsItem).ThenByDescending(e=>e.Size).ToList();
         var labels=items.OrderByDescending(e=>e.ListBytes).Select(e=>appTree?e.Type:e.Name)
             .Where(s=>s!=label).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToList();

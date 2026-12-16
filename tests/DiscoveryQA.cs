@@ -86,11 +86,11 @@ class QA {
    Action<int,string> go=(n,path)=>{nav.Invoke(p,new object[]{n,path});w.UpdateLayout();};
    Action<int> filter=n=>{((Button)chips.Children[n]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));w.UpdateLayout();};
    Action<string> save=key=>{w.UpdateLayout();if(args.Length>0)SaveScreen(w,args[0]+"."+key+".png");};
-   Check(!scan.AppLocations.SelectMany(x=>x.Evidence).Any(f=>f.Full==locked),"locked sample cannot be deleted");
+   Check(scan.AppLocations.Where(x=>x.Evidence.Any(f=>f.Full==locked)).All(x=>x.ManualPath&&!x.ManualMarked),"busy sample not preselected");
    Check(scan.Files.Any(x=>x.Full==locked),"locked file still indexed");
    Check(chips.Children.Cast<Button>().Select(x=>x.Content as string).SequenceEqual(new[]{"全部","推荐","可选"}),"only cleanup filters");
-   Check(top.All(b=>b.Children.Count>0&&b.Children.All(c=>c.Inventory?(!c.PathSelectable&&c.SelectableBytes==0):c.PathSelectable&&c.Size==c.SelectableBytes&&c.Evidence.Count==c.SelectableCount)),"inventory has no delete permission");
-   Check(scan.CleanupRows.SelectMany(c=>c.Evidence??new System.Collections.Generic.List<IndexedFile>()).Any(f=>f.Full==Path.Combine(folder,@"payload\a\b\Cache\entry.bin")),"unregistered application's nested cache in list");
+   Check(top.All(b=>b.Children.Count>0&&b.Children.All(c=>c.PathSelectable&&c.Size==c.SelectableBytes&&c.Evidence.Count==c.SelectableCount)),"only actionable locations in cleanup");
+   Check(scan.AppLocations.SelectMany(c=>c.Evidence??new System.Collections.Generic.List<IndexedFile>()).Any(f=>f.Full==Path.Combine(folder,@"payload\a\b\Cache\entry.bin")),"unregistered application's nested cache in list");
    var visibleFiles=scan.AppLocations.SelectMany(x=>x.Evidence).ToList();
    var userTemp=scan.AppLocations.Where(x=>x.Parts.Any(t=>t.Rule.TempTree)).ToList();
    Check(userTemp.All(x=>x.Selection==true&&x.CheckedBytes==x.Size),"all eligible user Temp files selected by default");
@@ -132,7 +132,7 @@ class QA {
    var win=top.SingleOrDefault(x=>x.Name=="Windows");
    if(win!=null){
        Console.WriteLine("Windows "+win.Display+" "+string.Join(", ",win.Children.Select(c=>c.Type+" "+c.SelectableCount)));
-       Check(win.AppIcon!=null&&win.Children.Where(x=>!x.Inventory).All(x=>!x.ManualPath&&x.PathSelectable&&x.Selection==false),"Windows icon and optional cache");
+       Check(win.AppIcon!=null&&win.Children.All(x=>x.PathSelectable&&x.Selection==false),"Windows icon and optional cache");
        list.ScrollIntoView(win);w.UpdateLayout();
        var row=(FrameworkElement)list.ItemContainerGenerator.ContainerFromItem(win);
        Console.WriteLine("Collapsed height "+row.ActualHeight);
@@ -156,15 +156,16 @@ class QA {
    }
    foreach(var target in new[]{@"C:\Program Files (x86)\Microsoft\Edge\Application",@"C:\Windows\SoftwareDistribution","安装包","Edge旧版","Windows更新包","lghub","Edge"}){
        box.Text=target;w.UpdateLayout();
-       var areas=(ItemsControl)w.FindName("ManagedRows");
+
        if(target=="lghub"||target.Contains("Edge")){
            var appRows=list.Items.Cast<Entry>().Where(x=>x.IsBranch).ToList();
            string path=target=="lghub"?@"C:\ProgramData\LGHUB\cache":@"C:\Program Files (x86)\Microsoft\Edge\Application";
-           if(scan.Dirs.ContainsKey(path)&&scan.Dirs[path]>0){
+           if(scan.Dirs.ContainsKey(path)&&scan.Dirs[path]>0&&(target=="lghub"||scan.AppLocations.Any(x=>x.Type.EndsWith("旧版")))){
                var hit=appRows.FirstOrDefault(e=>e.Children.Any(c=>Scanner.Under(c.Path,path)));
                Check(hit!=null&&hit.MatchedBytes>0,"visible in cleanup tree "+target);
                Console.WriteLine(target+" "+hit.Name+" matched "+Entry.Format(hit.MatchedBytes)+" selectable "+hit.Display);
                Check(!appRows.Any(e=>e.Name.StartsWith("WinOptimize")),"no unrelated apps");
+               if(target=="Edge旧版")Check(hit.Children.All(c=>c.ManualPath&&!c.ManualMarked),"old versions require confirmation");
                if(target=="lghub")Check(hit.Children.Where(c=>c.Path.Equals(path,StringComparison.OrdinalIgnoreCase)).Sum(c=>c.Size)==scan.Dirs[path],"cache bytes match entire folder");
                var expand=p.GetType().GetMethod("ToggleBranch",flags);
                expand.Invoke(p,new object[]{hit});w.UpdateLayout();
@@ -173,11 +174,11 @@ class QA {
            }
            continue;
        }
-       if(areas.IsVisible){
-           Console.WriteLine("Match "+target+" "+string.Join(", ",areas.Items.Cast<Entry>().Select(a=>a.Name+" "+a.Display)));
-           Check(areas.Items.Cast<Entry>().All(a=>!a.PathSelectable&&a.IsProtected),"managed entries stay separate");
-           save(target.Contains("SoftwareDistribution")?"update":target=="Edge旧版"?"edge-old":target.Contains("Edge")?"edge":target=="lghub"?"lghub":"managed");
-       }else if(target.Contains("SoftwareDistribution")&&scan.WindowsAreas.Any(x=>x.Name=="Windows 更新下载"&&x.Size>0))throw new Exception("missing update inventory");
+       var children=list.Items.Cast<Entry>().SelectMany(x=>x.Children).ToList();
+       Console.WriteLine(target+" "+string.Join(", ",children.Take(5).Select(x=>x.Type+" "+x.Display)));
+       if(target.Contains("SoftwareDistribution")&&scan.Dirs.ContainsKey(target+@"\Download"))Check(children.Any(x=>x.ManualPath&&!x.ManualMarked),"update payload requires review");
+       if(target=="安装包"&&scan.Dirs.ContainsKey(@"C:\ProgramData\Package Cache"))Check(children.Any(x=>x.Type=="安装包缓存"&&x.ManualPath&&!x.ManualMarked),"installation packages listed for review");
+       save(target=="安装包"?"packages":"update");
    }
    box.Clear();
    filter(2);
@@ -220,6 +221,7 @@ class QA {
    box.Text=alias+".exe";
    for(int wait=0;wait<100&&list.Items.Count!=1;wait++)await System.Threading.Tasks.Task.Delay(50);
    Check(list.Items.Count==1&&((Entry)list.Items[0]).Path==Path.Combine(folder,alias+".exe"),"all files lookup");
+   Check(((Entry)list.Items[0]).PathSelectable&&!((Entry)list.Items[0]).Chosen,"non-core file can be individually selected");
    box.Text=@"windows\system32\kernel32.dll";
    for(int wait=0;wait<100&&!list.Items.Cast<Entry>().Any(x=>x.Path.Equals(@"C:\Windows\System32\kernel32.dll",StringComparison.OrdinalIgnoreCase));wait++)
        await System.Threading.Tasks.Task.Delay(50);

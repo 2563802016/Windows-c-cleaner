@@ -78,6 +78,10 @@ pub struct Index {
     pub elapsed: f64,
     pub allowed: Vec<u8>,
     pub denied: Vec<usize>,
+    pub busy: Vec<usize>,
+    pub app_core: Vec<bool>,
+    pub review_system: std::collections::HashSet<usize>,
+    pub old_edge: std::collections::HashMap<usize, usize>,
 }
 #[derive(Default)]
 pub(crate) struct Listing {
@@ -262,8 +266,11 @@ impl Index {
     pub fn protected(&self, i: usize) -> bool {
         let f = &self.files[i];
         (self.dirs[f.dir].system
+            && !self.review_system.contains(&i)
+            && !self.old_edge.contains_key(&i)
             && !(self.allowed.get(i) == Some(&rules::OPTIONAL) && rules::shell_cache(self, i)))
-            || f.flags & (rules::BLOCK | 2 | 0x80000000) != 0
+            || self.app_core.get(i) == Some(&true)
+            || f.flags & (rules::BLOCK | 0x80000000) != 0
             || (f.dir == 0 && (BOOT_FILE.is_match(&f.name) || f.name.starts_with('$')))
             || f.name.eq_ignore_ascii_case("desktop.ini")
             || f.name.to_ascii_lowercase().starts_with("ntuser.dat")
@@ -391,6 +398,7 @@ impl Index {
             .par_sort_unstable_by_key(|&i| (std::cmp::Reverse(s.files[i].bytes), i));
         s.apps = inventory::read(&s);
         (s.groups, s.allowed) = rules::classify(&s);
+        crate::review::prepare(&mut s);
         if !tick(s.files.len()) {
             return None;
         }
@@ -407,10 +415,25 @@ impl Index {
             })
             .collect();
         for (i, reason) in refused {
-            if reason == "权限不足" {
-                s.denied.push(i)
+            match reason {
+                "权限不足" => s.denied.push(i),
+                "文件占用" => s.busy.push(i),
+                "文件已变化" | "无法读取属性" | "受保护属性" => {
+                    s.allowed[i] = 0;
+                    continue;
+                }
+                _ => {}
             }
-            s.allowed[i] = 0;
+            // Reopen under the original snapshot at confirmation. Never
+            // preselect a busy or uncertain item.
+            if !s.review_system.contains(&i)
+                && !s.old_edge.contains_key(&i)
+                && s.dirs[s.files[i].dir].system
+            {
+                s.allowed[i] = 0;
+            } else {
+                s.allowed[i] = rules::MANUAL;
+            }
         }
         for group in &mut s.groups {
             group.protected = group.files.iter().all(|&i| s.allowed[i] == 0);

@@ -28,42 +28,15 @@ public partial class Scanner {
         if(review!=null){
             row.ManualBytes=row.Size;
             row.SearchTerms+=" 待确认 需确认";
-            if(source.Type!="下载的安装包")row.Note="需逐项核对，可能包含软件资源或个人数据。";
+            if(source.Type.EndsWith("旧版",StringComparison.Ordinal))row.Note="旧版本可能仍在使用，关闭相关软件后再确认。共享文件不一定能释放对应大小。";
+            else if(source.Type=="安装包缓存")row.Note="删除可能影响软件修复、更新和卸载，请确认原始安装包可用。";
+            else if(source.Type=="更新下载包")row.Note="仅在 Windows 更新完成后清理。系统可能会重新下载。";
+            else if(source.Type!="下载的安装包")row.Note="请确认文件不再需要。";
+            int busy=files.Count(f=>f.Busy),denied=files.Count(f=>f.Denied);
+            if(busy+denied>0)row.Note+=" 扫描时占用 "+busy+" 个，权限受限 "+denied+" 个。清理时重试。";
+            foreach(var file in review)file.CacheSelectable=source.Type=="应用缓存"||source.Type=="缩略图缓存"||source.Type=="图标缓存"||source.Type=="DirectX 缓存";
         }
         return row;
-    }
-    // All rows use the same tree. Only AppLocations can contribute to
-    // selection totals. Split partial caches by file id, never by subtraction.
-    public readonly List<Entry> CleanupRows=new List<Entry>();
-    void AddInventoryRows(){
-        CleanupRows.AddRange(AppLocations);
-        var versions=WindowsAreas.Where(x=>x.WindowsGroup=="Edge 版本"&&x.Size>0).ToList();
-        foreach(var v in versions){
-            string versionType=v.Name.Split(' ')[0];
-            if(v.Name.StartsWith("Edge WebView2 "))versionType="WebView2";
-            versionType+=v.Name.Contains("旧版本")?" 旧版":" 较新版";
-            var row=new Entry(v.Name,v.Path,v.Size,versionType,v.Note,5){
-                IsLocation=true,IsProtected=true,MapOnly=true,OwnerLabel="Microsoft Edge",
-                SearchTerms=v.SearchTerms+" "+v.Name.Replace(" ",""),DirectoryDetail=v.Type,
-                WindowsGroup=v.WindowsGroup,Modified=v.Modified
-            };
-            CleanupRows.Add(row);
-        }
-        foreach(var group in CacheAudit.Where(x=>x.Type=="应用缓存").GroupBy(x=>x.Path,CI)){
-            var source=group.First();
-            if(versions.Any(v=>Under(source.Path,v.Path)))continue;
-            var files=group.SelectMany(x=>x.Evidence).Where(f=>f.Level==0).Distinct().ToList();
-            if(files.Count==0)continue;
-            string name=source.OwnerLabel??source.Name;
-            bool denied=files.Any(f=>f.Denied);
-            string note=denied?"系统拒绝了删除权限请求。文件仍计入占用，未加入清理范围。":"包括被占用、受保护或用途未确认的缓存文件。";
-            var row=new Entry(name,group.Key,files.Sum(f=>f.Size),"应用缓存",note,6){
-                IsLocation=true,IsProtected=true,MapOnly=true,Evidence=files,OwnerLabel=name,
-                SearchTerms=source.Keywords+" Cache 缓存 "+string.Join(" ",files.Select(f=>f.Name)),
-                AccessDenied=denied,DirectoryDetail=files.Count.ToString("N0")+" 个文件"
-            };
-            CleanupRows.Add(row);
-        }
     }
     internal void IndexLocations(){
         foreach(var source in CacheAudit.Where(e=>!e.IsProtected)){
@@ -83,7 +56,6 @@ public partial class Scanner {
             AppLocations.Add(manual);
             Optional.Add(manual);
         }
-        AddInventoryRows();
     }
     internal bool Permits(Entry row,IndexedFile file){
         HashSet<IndexedFile> files;

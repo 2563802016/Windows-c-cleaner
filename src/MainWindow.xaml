@@ -681,35 +681,6 @@
             </StackPanel>
             <TextBlock Name="Percent" HorizontalAlignment="Right" FontSize="11.5" Foreground="#86868B" VerticalAlignment="Center"/>
           </DockPanel>
-          <StackPanel Name="ManagedPanel" Visibility="Collapsed" Margin="0,10,0,0">
-            <Border BorderThickness="0,1,0,0" BorderBrush="#E3E4E9" Padding="0,7,0,0">
-              <DockPanel>
-                <Button Name="SystemStorage" Content="系统存储 ↗" DockPanel.Dock="Right" Style="{StaticResource MiniBtn}" ToolTip="打开 Windows 存储设置，查看系统提供的临时文件清理选项"/>
-                <Button Name="ManagedToggle" DockPanel.Dock="Left" Style="{StaticResource SoftGreenBtn}" Padding="9,4" Margin="0,0,9,0"/>
-                <TextBlock Name="ManagedSummary" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="#61616B"/>
-              </DockPanel>
-            </Border>
-            <ScrollViewer Name="ManagedScroll" MaxHeight="160" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed" Margin="0,5,0,0">
-              <ItemsControl Name="ManagedRows">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Grid Height="32" Background="Transparent" ToolTip="{Binding Note}">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="24"/><ColumnDefinition Width="225"/><ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="87"/><ColumnDefinition Width="80"/><ColumnDefinition Width="60"/>
-                      </Grid.ColumnDefinitions>
-                      <Image Source="{Binding AppIcon}" Width="16" Height="16" HorizontalAlignment="Left"/>
-                      <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                      <TextBlock Grid.Column="2" Text="{Binding Path}" ToolTip="{Binding Path}" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="#61616B"/>
-                      <TextBlock Grid.Column="3" Text="{Binding Type}" FontSize="11" Foreground="#6E6E73" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-                      <TextBlock Grid.Column="4" Text="{Binding Display}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" HorizontalAlignment="Right"/>
-                      <Button Grid.Column="5" Content="地图" Tag="openArea" Style="{StaticResource MiniBtn}" Padding="8,3" HorizontalAlignment="Right" Margin="0,0,4,0"/>
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-          </StackPanel>
         </StackPanel>
       </Border>
 
@@ -835,7 +806,7 @@
                       <TextBlock Grid.Column="2" Text="{Binding PathTitle}" TextWrapping="Wrap" FontSize="11.5" Foreground="#61616B" VerticalAlignment="Center" Margin="0,0,8,0"/>
                       <TextBlock Grid.Column="3" Text="{Binding PathSize}" VerticalAlignment="Center" HorizontalAlignment="Right" FontFamily="Segoe UI" FontSize="12" FontWeight="SemiBold" Foreground="#1D1D1F" Margin="0,0,10,0"/>
                       <TextBlock Grid.Column="4" Text="{Binding PathAdvice}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding AdviceInk}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                      <Button Grid.Column="5" Tag="contents" Content="{Binding LocationAction}" Style="{StaticResource MiniBtn}" Margin="6,0,0,0"/>
+                      <Button Grid.Column="5" Tag="contents" Content="明细" Style="{StaticResource MiniBtn}" Margin="6,0,0,0"/>
                       <Button Grid.Column="6" Tag="manual" Content="选文件" Visibility="{Binding CanManual,Converter={StaticResource vis}}" Style="{StaticResource SoftGreenBtn}" Padding="9,4" Margin="6,0,0,0"/>
                     </Grid>
                   </Border>

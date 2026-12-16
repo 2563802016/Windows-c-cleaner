@@ -19,8 +19,6 @@ public class Entry : INotifyPropertyChanged {
 
     public bool IsLocation {get;set;}
     public bool StandardRow {get{return !IsLocation;}}
-    public bool Inventory {get{return IsLocation&&IsProtected;}}
-    public string LocationAction {get{return Inventory&&Evidence==null?"地图":"明细";}}
     public string RowType {get{return Compact?Format(MatchedBytes):Type;}}
     public string OwnerLabel;
     public long ManualBytes;
@@ -60,13 +58,13 @@ public class Entry : INotifyPropertyChanged {
     public bool HasSelection {get{return ManualMarked||Parts.Any(p=>p.Chosen);}}
     public long CheckedBytes {get{return ManualMarked?ManualBytes:Parts.Where(p=>p.Chosen).Sum(p=>p.Size);}}
     public string PathTitle {get{
-        if(Inventory)return Path+"   （"+DirectoryDetail+"）";
         if(!IsLocation || Evidence==null)return Path;
         if(Parts.Any(p=>p.Rule.TempTree))return Path+"   （"+SelectableCount+" 个可选文件，目录共 "+Format(MatchedBytes)+"）";
-        return Path+"   （"+(PathSelectable?SelectableCount+" 个可选文件":Evidence.Count+" 个只读文件")+"）";
+        int busy=Evidence.Count(f=>f.Busy||f.Denied);
+        return Path+"   （"+SelectableCount+" 个可选文件"+(busy>0?"，"+busy+" 个需重试":"")+"）";
     }}
-    public string PathAdvice {get{return Inventory?(AccessDenied?"权限不足":WindowsItem?"版本文件":"仅查看"):ManualPath?"待确认":Selectable?Advice:"只读";}}
-    public string PathSize {get{return Inventory?Format(Size):PathSelectable?Format(SelectableBytes):"—";}}
+    public string PathAdvice {get{return ManualPath?"待确认":Selectable?Advice:"只读";}}
+    public string PathSize {get{return PathSelectable?Format(SelectableBytes):"—";}}
     public string PathHint {get{
         if(!IsLocation)return Path;
         return Path+"\n匹配占用 "+Display+" · 可勾选 "+Format(SelectableBytes)+"\n"+Note;
@@ -119,7 +117,7 @@ public class Entry : INotifyPropertyChanged {
     public List<IndexedFile> Evidence;
     public string SearchTerms;
     internal string Keywords;
-    internal bool SearchDirectory,NotRead,AccessDenied;
+    internal bool SearchDirectory,NotRead;
     internal string DirectoryDetail,WindowsGroup;
     public bool WindowsItem {get{return WindowsGroup!=null;}}
     internal int FileId=-1;
@@ -191,7 +189,7 @@ public class Entry : INotifyPropertyChanged {
             if(NotRead)return "权限受限";
             if(WindowsItem)return "系统管理";
             if(SearchDirectory)return "双击进入";
-            if(FileId>=0)return CanClean?"可选缓存":MapOnly?"系统只读":"只读";
+            if(FileId>=0)return CanClean?"手动选择":MapOnly?"受保护":"只读";
             if(MoreFor!=null)return "显示更多";
             if(IsBranch)return Open?"收起":"展开";
             if (Group && Selectable)return Parts.All(x=>x.Rule.Auto)?"推荐清理":"可选清理";
@@ -290,6 +288,7 @@ public class Rule {
     public int Days { get; set; }
     public int Style { get; set; }
     public bool TempTree;
+    internal bool Individual;
     internal bool RecentTemp;
     public bool Auto { get; set; }
     public List<Candidate> Files = new List<Candidate>();
