@@ -62,7 +62,7 @@ class QA {
   var flags=BindingFlags.Instance|BindingFlags.NonPublic;
   var tick=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
   int count=0;
-  tick.Tick+=(s,eventInfo)=>{
+  tick.Tick+=async (s,eventInfo)=>{
    if(++count>360){Console.WriteLine("timeout: "+((TextBlock)w.FindName("EmptyTitle")).Text);Environment.ExitCode=1;w.Close();return;}
    if(!(bool)p.GetType().GetField("ready",flags).GetValue(p))return;
    tick.Stop();
@@ -77,6 +77,8 @@ class QA {
    var list=(ListBox)w.FindName("Rows");
    var top=list.Items.Cast<Entry>().ToList();
    Check(top.Count>0 && top.Select(e=>e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()==top.Count && top.All(x=>x.IsBranch && !x.Open && !x.Selectable && !x.CanManual),"collapsed application groups "+top.Count);
+   Check(top.All(b=>b.Children.Any(c=>c.PathSelectable)?b.Size==b.Children.Sum(c=>c.SelectableBytes):b.Size<0),"all parent sizes exclude read-only files");
+   Check(((TextBlock)w.FindName("Amount")).Text==Entry.Format(top.Sum(b=>Math.Max(0,b.Size))),"top summary matches selectable group sizes");
    Action<Entry,string> clickAction=(node,tag)=>{
        list.ScrollIntoView(node);w.UpdateLayout();
        var action=(Button)Find((DependencyObject)list.ItemContainerGenerator.ContainerFromItem(node),typeof(Button),o=>((Button)o).Tag as string==tag && ((Button)o).IsVisible);
@@ -112,7 +114,7 @@ class QA {
    clickBulk(mixed);
    clickAction(mixed,"selectAll");
    Check(mixed.AllMarked && mixed.Children.All(x=>x.PathSelectable?x.Selection==true:x.CheckedBytes==0),"select all includes every eligible path and skips read-only items");
-   Check(mixed.Children.Sum(x=>x.CheckedBytes)==mixed.Children.Sum(x=>x.ManualPath?x.ManualBytes:x.Parts.Sum(y=>y.Size)),"exact bytes after select all");
+   Check(mixed.Size==mixed.Children.Sum(x=>x.CheckedBytes) && mixed.Children.Sum(x=>x.CheckedBytes)==mixed.Children.Sum(x=>x.ManualPath?x.ManualBytes:x.Parts.Sum(y=>y.Size)),"exact bytes after select all");
    clickAction(mixed,"selectAll");
    Check(mixed.Children.All(x=>x.CheckedBytes==0 && !x.ManualMarked),"clear all three categories");
    ((Button)w.FindName("SelectAuto")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -148,6 +150,18 @@ class QA {
    Check(((TextBox)w.FindName("Search")).Text=="" && rows.Count==scan.AppLocations.Count,"unfiltered WPF list "+rows.Count+" groups, files "+scan.Count);
    Check(rows.All(x=>x.Parts.All(y=>y.CanClean)),"all group actions require rules");
    var nav=p.GetType().GetMethod("Navigate",flags);
+   nav.Invoke(p,new object[]{6,folder});
+   var box=(TextBox)w.FindName("Search");
+   box.Text="folder:";
+   await System.Threading.Tasks.Task.Delay(70);
+   box.Text="ext:exe "+alias;
+   for(int wait=0;wait<100&&!(list.Items.Count==1&&((Entry)list.Items[0]).Name==alias+".exe");wait++)
+       await System.Threading.Tasks.Task.Delay(50);
+   Check(list.Items.Count==1&&((Entry)list.Items[0]).Name==alias+".exe","map keeps latest request, native file filter");
+   box.Text="folder: payload";
+   for(int wait=0;wait<100&&!(list.Items.Count==1&&((Entry)list.Items[0]).Name=="payload");wait++)
+       await System.Threading.Tasks.Task.Delay(50);
+   Check(list.Items.Count==1&&((Entry)list.Items[0]).Folder&&((Entry)list.Items[0]).Name=="payload","map directory result");
    foreach(int index in new[]{1,2,3}){
        nav.Invoke(p,new object[]{index,Scanner.Root});
        Check(list.Items.Cast<Entry>().All(x=>x.IsBranch),"collapsed view "+index);
@@ -161,7 +175,7 @@ class QA {
    Check(sample.Count>0 && sample.All(x=>x.Name==id && !x.Selectable),"random unregistered owner, no normal cleanup");
    Check(rows.SelectMany(e=>e.Parts).Distinct().Count()==members.Count,"no standard rules lost");
    var product=top.Single(x=>x.Name==id);
-   Check(product.Children.Count==sample.Count && !product.PathSelectable && product.Size==sample.Sum(e=>e.Size),"all types in one application with no parent checkbox");
+   Check(product.Children.Count==sample.Count && !product.PathSelectable && product.MatchedBytes==sample.Sum(e=>e.Size) && product.Size==sample.Sum(e=>e.SelectableBytes),"all types in one application with no parent checkbox");
    Check(sample.Sum(x=>x.Size)==11+13+17+19+23+29+31+16,"exact total, no adjacent files or overlaps");
    Check(sample.Any(x=>x.Type=="并存旧版本" && x.Size==31),"older binary among two versions");
    Check(sample.Any(x=>x.Type=="待核对数据" && x.Size==16),"opaque hashed cluster");

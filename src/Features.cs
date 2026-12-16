@@ -12,10 +12,18 @@ using System.Windows.Media;
 
 namespace CleanC {
 public partial class MainWindowController {
-    readonly DispatcherTimer mapDelay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(270)};
+    readonly DispatcherTimer mapDelay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(60)};
+    CancellationTokenSource activeSearch;
+    FileIndex.Result previousSearch;
+    void CancelMapSearch(){
+        mapDelay.Stop();
+        mapRequest++;
+        if(activeSearch!=null)activeSearch.Cancel();
+    }
     const int PageSize=250;
     int mapRequest, offset, programMode;
-    bool recursive;
+    int mapSort;
+    bool recursive,showSimilar;
     CancellationTokenSource systemStop;
     List<IndexedFile> matched;
     List<Entry> mapData;
@@ -25,6 +33,8 @@ public partial class MainWindowController {
         mapDelay.Tick+=(s,e)=>{mapDelay.Stop();if(page==6)Render();};
         B("Level").Click+=(s,e)=>{recursive=false;search.Clear();Render();};
         B("Recursive").Click+=(s,e)=>{recursive=true;Render();};
+        B("MapOrder").Click+=(s,e)=>{mapSort=(mapSort+1)%3;Render();};
+        B("Similar").Click+=(s,e)=>{showSimilar=!showSimilar;Render();};
         B("Prev").Click+=(s,e)=>{offset=Math.Max(0,offset-PageSize);DisplayFiles();};
         B("Next").Click+=(s,e)=>{if(matched!=null && offset+PageSize<matched.Count)offset+=PageSize;DisplayFiles();};
         B("Missing").Click+=(s,e)=>ShowListDialog("未读取的位置", "无法读取、离线或链接项不会自动清理。"+(scan.SystemIndexed?"":"系统区域默认排除，点击「含系统文件」可单独读取。"),scan.Unread,false);
@@ -35,7 +45,8 @@ public partial class MainWindowController {
     }
     async void LoadSystem(){
         if(!ready||scan.SystemIndexed)return;
-        mapRequest++;
+        CancelMapSearch();
+        previousSearch=null;
         Lock(true);systemStop=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
         T("RefreshLabel").Text="停止";
         T("EmptyTitle").Text="正在读取系统目录的文件名与大小";
@@ -51,7 +62,8 @@ public partial class MainWindowController {
         }
     }
     async void RenderMap(string q){
-        int request=++mapRequest;
+        CancelMapSearch();
+        int request=mapRequest;
         offset=0; matched=null;
         Show("Rows",true);Show("Map",true);Show("Busy",false);Show("Empty",false);
         bool deep=recursive || q.Length>0;
@@ -60,30 +72,39 @@ public partial class MainWindowController {
         B("SystemIndex").IsEnabled=!scan.SystemIndexed;
         B("SystemIndex").Content=scan.SystemIndexed?"已含系统":"含系统文件";
         B("Missing").Content="未读 "+scan.Unread.Count;
+        Show("MapOrder",q.Length>0);Show("Similar",q.Length>0);
+        B("MapOrder").Content=new[]{"相关性","大小 ↓","大小 ↑"}[mapSort];
+        B("Similar").Content=showSimilar?"相似 ✓":"含相似";
         Show("Prev",deep);Show("Next",deep);Show("PageNo",deep);
         B("Prev").IsEnabled=B("Next").IsEnabled=false;
         T("Heading").Text=folder;T("Heading").ToolTip=folder;
         T("CountText").Text="索引中…";
         T("PageNo").Text="";
-        mapData=children;
-        Draw();
+        if(mapData!=children){
+            mapData=children;
+            Draw();
+        }
         if(deep){
-            string root=folder.TrimEnd('\\')+@"\";
-            var index=scan.Files.ToArray(); string selectedFolder=folder;
-            bool ascendingOrder=ascending;
+            var index=scan.Index;
+            int sort=mapSort;bool similar=showSimilar;
+            string selectedFolder=folder;
+            var source=activeSearch=new CancellationTokenSource();
             rows.ItemsSource=null;
             B("ExportBtn").IsEnabled=false;
             try {
-                var result=await Task.Run(()=>{
-                    var files=index.Where(f=>(root.Length==3 || f.Parent.Equals(selectedFolder,StringComparison.OrdinalIgnoreCase) || f.Parent.StartsWith(root,StringComparison.OrdinalIgnoreCase)) &&
-                     (q.Length==0 || f.Name.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0 || f.Full.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0));
-                    return (ascendingOrder?files.OrderBy(f=>f.Size):files.OrderByDescending(f=>f.Size)).ToList();
-                });
+                var result=await Task.Run(()=>index.Search(selectedFolder,q,sort,similar,source.Token));
                 if(request!=mapRequest)return;
-                matched=result;
-            }catch(Exception ex){if(request==mapRequest)ShowInfoDialog("搜索失败",ex.Message);return;}
-            finally {if(ready)B("ExportBtn").IsEnabled=true;}
+                previousSearch=result;
+                matched=result.Files;
+            }catch(OperationCanceledException){return;}
+            catch(Exception ex){if(request==mapRequest)ShowInfoDialog("搜索失败",ex.Message);return;}
+            finally {
+                if(activeSearch==source)activeSearch=null;
+                source.Dispose();
+                if(ready && request==mapRequest)B("ExportBtn").IsEnabled=true;
+            }
         }
+        B("ExportBtn").IsEnabled=true;
         DisplayFiles();
     }
     void DisplayFiles(){
@@ -91,18 +112,18 @@ public partial class MainWindowController {
         int n=matched==null?children.Count:matched.Count;
         view=matched==null?children:matched.Skip(offset).Take(PageSize).Select(f=>f.Row()).ToList();
         appIcons.ApplyToBrowser(view);
-        T("CountText").Text=n.ToString("N0")+(matched==null?" 项":" 个文件");
+        T("CountText").Text=n.ToString("N0")+" 项";
         T("PageNo").Text=(n==0?0:1+offset/PageSize)+" / "+((n+PageSize-1)/PageSize);
         B("Prev").IsEnabled=offset>0;B("Next").IsEnabled=offset+PageSize<n;
         double max=view.Count==0?1:Math.Max(1,view.Max(x=>x.Size));
-        foreach(var x in view)x.Bar=x.Size==0?0:Math.Max(2,96*x.Size/max);
+        foreach(var x in view)x.Bar=x.Size<=0?0:Math.Max(2,96*x.Size/max);
         rows.ItemsSource=view;
         if(view.Count>0)rows.ScrollIntoView(view[0]);
         Show("Empty",n==0);
         T("EmptyTitle").Text=n==0?"未找到文件":"";
         T("EmptyHint").Text="检查关键词，或返回上一级";
-        long sum=matched==null?children.Sum(x=>x.Size):matched.Sum(x=>x.Size);
-        T("Hint").Text="列表合计 "+Entry.Format(sum)+" · 色块表示本层，双击目录进入，搜索包含子目录。";
+        long sum=matched==null?children.Sum(x=>x.Size):previousSearch.Bytes;
+        T("Hint").Text=(matched==null?"本层合计 ":"文件合计 ")+Entry.Format(sum)+" · 色块表示本层，双击目录进入，搜索包含子目录。";
         UpdateSelectionSummary();
     }
     void StyleSeg(Button b, bool active){
@@ -126,19 +147,8 @@ public partial class MainWindowController {
         }
         return scan.Pages[1];
     }
-    static List<string> RegistrationHints(Entry x){
-        var hints=new List<string>();
-        foreach(var name in new[]{x.Name,Path.GetFileName(x.Path)}.Distinct(StringComparer.OrdinalIgnoreCase)){
-            if(name.Length<3||name.IndexOfAny(new[]{'\\','/'})>=0)continue;
-            foreach(var root in new[]{Microsoft.Win32.Registry.CurrentUser,Microsoft.Win32.Registry.LocalMachine}){
-                try{
-                    using(var key=root.OpenSubKey(@"Software\"+name)){
-                        if(key!=null)hints.Add("同名软件设置（只读，可能共享）    "+key.Name);
-                    }
-                }catch(UnauthorizedAccessException){}
-            }
-        }
-        return hints;
+    IEnumerable<string> RegistrationHints(Entry x){
+        return scan.Related(x).Hints.Select(h=>"同名软件设置（只读，可能共享）    "+h);
     }
     void Inspect(Entry x){
         var rows=x.Group?x.Sources:x.AuditOnly?new List<Entry>{x}:scan.ReviewFor(x).ToList();
@@ -156,12 +166,7 @@ public partial class MainWindowController {
         if(x.Group && x.IsProtected && !dirs.Any(p=>scan.Dirs.ContainsKey(p))){
             ShowListDialog(x.Name,x.Note,x.Sources.Select(d=>d.Display+"    "+d.Path),false);return;
         }
-        var rootSet=new HashSet<string>(dirs,StringComparer.OrdinalIgnoreCase);
-        var folders=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach(var dir in scan.Dirs.Keys){
-            for(var p=dir;p!=null;p=Scanner.ParentOf(p))if(rootSet.Contains(p)){folders.Add(dir);break;}
-        }
-        var files=scan.Files.Where(f=>!f.SystemArea && folders.Contains(f.Parent)).Concat(exact).OrderByDescending(f=>f.Size).ToList();
+        var files=scan.InspectFiles(dirs).Concat(exact).OrderByDescending(f=>f.Size).ToList();
         string note=x.Name+"    ·    "+files.Count.ToString("N0")+" 个文件    ·    "+Entry.Format(files.Sum(f=>f.Size))+
             "\n按安装位置和同名目录匹配，可能含其他程序或个人数据。只允许进一步核对符合清理规则的缓存。";
         if(x.Group)note=x.Name+"    ·    总占用 "+x.Display+"    ·    可清理 "+Entry.Format(safe.Sum(y=>y.Size))+"。其余内容保留。";

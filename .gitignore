@@ -11,3 +11,4 @@ icon/preview/
 __pycache__/
 *.pyc
 scripts/
+/target/

@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
     Build CleanC.exe using the built-in 64-bit .NET Framework 4.8 C# compiler.
-    Zero external SDKs or third-party dependencies required.
+    Requires a Windows x64 Rust toolchain for the embedded native engine.
 
     Usage:
         powershell -NoProfile -ExecutionPolicy Bypass -File src\build.ps1
@@ -30,22 +30,18 @@ if (-not (Test-Path $ico)) {
 }
 
 $refs = @('WindowsBase', 'PresentationCore', 'PresentationFramework') | ForEach-Object { "/r:$fx\WPF\$_.dll" }
-$metadata = Join-Path $env:SystemRoot 'System32\WinMetadata'
-$refs += @("/r:$fx\System.Runtime.dll", "/r:$fx\System.Runtime.WindowsRuntime.dll", "/r:$metadata\Windows.Management.winmd", "/r:$metadata\Windows.ApplicationModel.winmd", "/r:$metadata\Windows.Foundation.winmd")
 $sources = @(
     (Join-Path $PSScriptRoot 'Removal.cs'),
-    (Join-Path $PSScriptRoot 'Discovery.cs'),
+    (Join-Path $PSScriptRoot 'RustBridge.cs'),
     (Join-Path $PSScriptRoot 'ManualDialog.cs'),
     (Join-Path $PSScriptRoot 'Categories.cs'),
-    (Join-Path $PSScriptRoot 'Evidence.cs'),
-    (Join-Path $PSScriptRoot 'Manual.cs'),
-    (Join-Path $PSScriptRoot 'CacheScan.cs'),
+    (Join-Path $PSScriptRoot 'RustScanner.cs'),
+    (Join-Path $PSScriptRoot 'Selection.cs'),
     (Join-Path $PSScriptRoot 'Icons.cs'),
     (Join-Path $PSScriptRoot 'Models.cs'),
     (Join-Path $PSScriptRoot 'AppIcons.cs'),
-    (Join-Path $PSScriptRoot 'Cleaner.cs'),
-    (Join-Path $PSScriptRoot 'Engine.cs'),
-    (Join-Path $PSScriptRoot 'Inventory.cs'),
+    (Join-Path $PSScriptRoot 'ScanView.cs'),
+
     (Join-Path $PSScriptRoot 'Features.cs'),
     (Join-Path $PSScriptRoot 'MainWindow.cs'),
     (Join-Path $PSScriptRoot 'Program.cs')
@@ -56,7 +52,10 @@ $xaml = Join-Path $PSScriptRoot 'MainWindow.xaml'
 $appPng = Join-Path (Split-Path -Parent $PSScriptRoot) 'docs\icon.png'
 
 Write-Host '  [2/3] compiling CleanC (x64 WPF)...' -ForegroundColor Cyan
-$resArgs = @("/resource:$xaml,MainWindow.xaml")
+$native = & (Join-Path $PSScriptRoot 'build-engine.ps1')
+$root = Split-Path -Parent $PSScriptRoot
+$resArgs = @("/resource:$native,cleanc_engine.dll", "/resource:$xaml,MainWindow.xaml",
+    "/resource:$root\THIRD-PARTY-NOTICES.txt,THIRD-PARTY-NOTICES.txt", "/resource:$root\LICENSE,LICENSE")
 if (Test-Path $appPng) { $resArgs += "/resource:$appPng,AppIcon.png" }
 
 & $csc /nologo /optimize+ /platform:x64 /target:winexe `

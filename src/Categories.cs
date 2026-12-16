@@ -61,16 +61,17 @@ public partial class MainWindowController {
     }
     Entry Branch(string label,string id,List<Entry> items,int depth){
         bool protectedSummary=items.All(e=>e.IsProtected);
-        long total=items.Where(e=>e.Size>0).Sum(e=>e.Size);
+        long occupied=items.Where(e=>e.Size>0).Sum(e=>e.Size);
+        long total=appTree?items.Sum(e=>e.SelectableBytes):occupied;
         // Protected overview paths may contain other entries, so their sizes are never added.
-        bool unknown=protectedSummary || items.All(e=>e.Size<0) || page==1;
+        bool unknown=appTree?!items.Any(e=>e.PathSelectable):protectedSummary || items.All(e=>e.Size<0) || page==1;
         string type=items.Count.ToString("N0")+" 项";
         var node=new Entry(label,"",unknown?-1:total,type,"",CategoryIcon(label),false){
-            BranchKey=id,TreeLevel=depth,Open=searching||expanded.Contains(id),Children=new List<Entry>(),
+            MatchedBytes=occupied,BranchKey=id,TreeLevel=depth,Open=searching||expanded.Contains(id),Children=new List<Entry>(),
             Limit=searching?int.MaxValue:20,
             AppIcon=!appTree?null:items.Select(e=>e.AppIcon).FirstOrDefault(i=>i!=null)
         };
-        var labels=items.OrderByDescending(e=>e.Size).Select(e=>appTree?e.Type:e.Name)
+        var labels=items.OrderByDescending(e=>e.ListBytes).Select(e=>appTree?e.Type:e.Name)
             .Where(s=>s!=label).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToList();
         node.Note=labels.Count==0?"点击查看子项":string.Join("、",labels.Take(3))+(labels.Count>3?" 等":"");
         if(page==0 && trashFilter<4){
@@ -106,7 +107,8 @@ public partial class MainWindowController {
         }
         string prefix=page+"/"+(page==0?trashFilter:0)+"/";
         var branches=view.GroupBy(Category,StringComparer.OrdinalIgnoreCase).Select(g=>Branch(g.Key,prefix+g.Key,g.ToList(),0)).ToList();
-        roots.AddRange(BySize(branches).OrderBy(n=>n.Size<0?1:0));
+        if(searching&&rankRows)roots.AddRange(branches);
+        else roots.AddRange(BySize(branches).OrderBy(n=>n.Size<0?1:0));
         double max=roots.Count==0?1:Math.Max(1,roots.Max(x=>x.Size));
         foreach(var node in roots)node.Bar=node.Size<=0?0:Math.Max(3,96*node.Size/max);
         T("CountText").Text=roots.Count+(appTree?" 组":" 类");

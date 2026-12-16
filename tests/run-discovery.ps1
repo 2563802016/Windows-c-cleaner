@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $fx=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'

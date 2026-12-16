@@ -145,7 +145,7 @@ internal sealed class AppIcons {
         var display = scan.OwnerName(name);
         var image = display==null ? Lookup(name) : Lookup(display) ?? Lookup(name);
         if (image == null && entry.Installed && entry.Folder) {
-            foreach (var file in Directory.EnumerateFiles(entry.Path,"*.exe").Take(32)) {
+            foreach (var file in scan.Index.FilesIn(entry.Path).Where(f=>f.Name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)).Take(32).Select(f=>f.Full)) {
                 if (Key(Path.GetFileNameWithoutExtension(file)) == Key(name)) return ReadIcon(file);
             }
         }
@@ -159,26 +159,35 @@ internal sealed class AppIcons {
         }
     }
 
-    public void Populate(Scanner scan, CancellationToken token) {
+    public Dictionary<Entry,ImageSource> Populate(Scanner scan, CancellationToken token) {
+        var images=new Dictionary<Entry,ImageSource>();
         try { Index(scan); }
         catch (Exception) { /* Icon discovery must not interrupt the disk scan. */ }
         for (int page=0; page<=3; page++) {
             foreach (Entry entry in scan.Pages[page]) {
                 token.ThrowIfCancellationRequested();
                 try {
-                    entry.AppIcon = Resolve(scan,entry,page);
-                    if (entry.AppIcon != null) locations[entry.Path] = entry.AppIcon;
+                    var image=Resolve(scan,entry,page);
+                    if(image!=null)images[entry]=locations[entry.Path]=image;
                 } catch (Exception) { /* Keep the fallback icon. */ }
             }
         }
         foreach(var group in scan.Groups){
-            group.AppIcon=group.Parts.Select(e=>e.AppIcon).FirstOrDefault(i=>i!=null) ?? Lookup(group.Name.Split('·')[0].Trim());
-            foreach(var item in group.Sources)item.AppIcon=group.AppIcon;
+            token.ThrowIfCancellationRequested();
+            var image=group.Parts.Where(images.ContainsKey).Select(e=>images[e]).FirstOrDefault() ?? Lookup(group.Name.Split('·')[0].Trim());
+            if(image==null)continue;
+            images[group]=image;
+            foreach(var item in group.Sources)images[item]=image;
         }
-        foreach(var row in scan.AppLocations.Concat(scan.Optional).Concat(scan.Recommended))row.AppIcon=row.Sources[0].AppIcon ?? Lookup(row.OwnerLabel);
+        foreach(var row in scan.AppLocations.Concat(scan.Optional).Concat(scan.Recommended)){
+            ImageSource image;
+            if(!images.TryGetValue(row.Sources[0],out image))image=Lookup(row.OwnerLabel);
+            if(image!=null)images[row]=image;
+        }
         sources.Clear();
         apps.Clear();
         cache.Clear();
+        return images;
     }
 
     void Index(Scanner scan) {

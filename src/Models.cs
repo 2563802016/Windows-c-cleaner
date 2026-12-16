@@ -1,9 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Windows.Media;
 
 namespace CleanC {
@@ -22,6 +21,12 @@ public class Entry : INotifyPropertyChanged {
     public bool StandardRow {get{return !IsLocation;}}
     public string OwnerLabel;
     public long ManualBytes;
+    // Size on a source is matching bytes. Only the files the checkbox
+    // actually selects contribute to the cleanup column and branch totals.
+    public long SelectableBytes {get{return !PathSelectable?0:ManualPath?ManualBytes:Parts.Sum(p=>p.Size);}}
+    public long MatchedBytes;
+    public long ListBytes {get{return IsLocation?SelectableBytes:Size;}}
+    public int SelectableCount {get{return !PathSelectable?0:ManualPath?ManualCount:Parts.Sum(p=>p.Rule.Files.Count);}}
     public bool ManualPath {get{return IsLocation && CanManual && Parts.Count==0;}}
     public bool PathSelectable {get{return Selectable || ManualPath;}}
     public bool ShowBulkSelection {get{return IsBranch && Open && Children!=null && Children.Any(x=>x.IsLocation && x.PathSelectable);}}
@@ -51,21 +56,16 @@ public class Entry : INotifyPropertyChanged {
     public bool ManualMarked {get{return ManualPath && Sources[0].Chosen;}}
     public long CheckedBytes {get{return ManualMarked?ManualBytes:Parts.Where(p=>p.Chosen).Sum(p=>p.Size);}}
     public string PathTitle {get{
-        if(IsLocation && Parts.Any(p=>p.Rule.TempFiles!=null))
+        if(IsLocation && Parts.Any(p=>p.Rule.RecentTemp))
             return Path+(Parts.Any(p=>p.Rule.TempTree)?"   （含全部子目录）":"   （含子目录，不含推荐项）");
-        return IsLocation && Sources[0].Evidence!=null?Path+"   （仅 "+Sources[0].Evidence.Count+" 个匹配文件）":Path;
+        if(!IsLocation || Sources[0].Evidence==null)return Path;
+        return Path+"   （"+(PathSelectable?SelectableCount+" 个可选文件":Sources[0].Evidence.Count+" 个只读文件")+"）";
     }}
     public string PathAdvice {get{return ManualPath?"需确认":Selectable?Advice:"只读";}}
-    public string PathSize {get{
-        if(!PathSelectable)return Display;
-        long bytes=ManualPath?ManualBytes:Parts.Sum(p=>p.Size);
-        return Format(bytes);
-    }}
+    public string PathSize {get{return PathSelectable?Format(SelectableBytes):"—";}}
     public string PathHint {get{
         if(!IsLocation)return Path;
-        if(Parts.Any(p=>p.Rule.TempTree || p.Rule.TempFiles!=null))return Path+"\n"+Note;
-        string action=ManualPath?"手动项，需另行确认风险。":Selectable?"仅清理符合规则的文件。":"保留此项。";
-        return Path+"\n占用 "+Display+" · "+action;
+        return Path+"\n匹配占用 "+Display+" · 可勾选 "+Format(SelectableBytes)+"\n"+Note;
     }}
     public Entry MoreFor;
     public int Limit=20;
@@ -88,7 +88,7 @@ public class Entry : INotifyPropertyChanged {
     public InstallRecord Record { get; set; }
     public string PackageId {get;set;}
     public bool StoreReady {get;set;}
-    public bool CanUninstall { get { return !IsReview && Installed && Advice == "按需卸载" && (StoreReady || (Record != null && Record.StartInfo() != null)); } }
+    public bool CanUninstall { get { return !IsReview && Installed && Advice == "按需卸载" && (StoreReady || (Record != null && !string.IsNullOrEmpty(Record.FileName))); } }
     internal int ManualCount;
     public bool CanManual {get{return AuditOnly && !IsProtected && !MapOnly && ManualCount>0;}}
     public bool ManualButton {get{return CanManual && !Selectable;}}
@@ -98,7 +98,11 @@ public class Entry : INotifyPropertyChanged {
     public bool IsReview { get; set; }
     public bool CanReview { get { return Installed || IsReview; } }
     public bool MapOnly { get; set; }
-    public ImageSource AppIcon { get; set; }
+    ImageSource appIcon;
+    public ImageSource AppIcon {
+        get{return appIcon;}
+        set{if(appIcon!=value){appIcon=value;Notify("AppIcon");}}
+    }
     public Geometry IconGeometry { get; set; }
     public string Tint { get; set; }
     public string Ink { get; set; }
@@ -106,17 +110,11 @@ public class Entry : INotifyPropertyChanged {
 
     public List<IndexedFile> Evidence;
     public string SearchTerms;
+    internal bool SearchDirectory;
+    internal int FileId=-1;
+    internal long Modified;
     public bool Matches(string query){
-        string text=Name+" "+LocationsText+" "+Advice+" "+Type+" "+SearchTerms;
-        string normalized=null;
-        foreach(var token in Regex.Split(query.Trim(),@"\s+")){
-            if(text.IndexOf(token,StringComparison.OrdinalIgnoreCase)>=0)continue;
-            string key=Regex.Replace(token,@"[^\p{L}\d]","");
-            if(key.Length==0)return false;
-            if(normalized==null)normalized=Regex.Replace(text,@"[^\p{L}\d]","");
-            if(normalized.IndexOf(key,StringComparison.OrdinalIgnoreCase)<0)return false;
-        }
-        return true;
+        return string.IsNullOrWhiteSpace(query)||Native.Filter(query,new List<Entry>{this},null).Length!=0;
     }
     public List<Entry> Parts=new List<Entry>();
     public List<Entry> Sources=new List<Entry>();
@@ -135,7 +133,8 @@ public class Entry : INotifyPropertyChanged {
                     long bytes=Children.Sum(e=>e.CheckedBytes);
                     int n=Children.Count(e=>e.CheckedBytes>0);
                     return (n>0?"已选 "+n+" 项 "+Format(bytes)+"  ·  ":"")+
-                        (selectable>0?selectable+" 项可选":"只读")+"  ·  "+Note;
+                        (selectable>0?selectable+" 项可选":"只读")+
+                        (MatchedBytes>0 && MatchedBytes!=Size?"  ·  匹配占用 "+Format(MatchedBytes):"")+"  ·  "+Note;
                 }
                 if(SummaryParts==null || SummaryParts.Count==0)return Note;
                 long selectedSize=SummaryParts.Where(e=>e.Chosen).Sum(e=>e.Size);
@@ -166,7 +165,7 @@ public class Entry : INotifyPropertyChanged {
         set { if (Math.Abs(bar - value) > 0.01) { bar = value; Notify("Bar"); } }
     }
 
-    public string Display { get { if(MoreFor!=null)return "";if(IsBranch && Size<0)return "—";return External ? (Size<0?"未登记":"约 "+Format(Size)) : Size < 0 ? "受保护" : Format(Size); } }
+    public string Display { get { if(MoreFor!=null)return "";if(SearchDirectory||(IsBranch && Size<0))return "—";return External ? (Size<0?"未登记":"约 "+Format(Size)) : Size < 0 ? "受保护" : Format(Size); } }
     public bool CanClean { get { return Rule != null && !IsProtected; } }
     public bool HasFolder { get { return Folder && !MapOnly; } }
     public bool CanLocate { get { return !Group && Type != "商店应用" && !string.IsNullOrEmpty(Path); } }
@@ -176,6 +175,7 @@ public class Entry : INotifyPropertyChanged {
 
     public string Advice {
         get {
+            if(SearchDirectory)return "双击进入";
             if(MoreFor!=null)return "显示更多";
             if(IsBranch)return Open?"收起":"展开";
             if (Group && Selectable)return Parts.All(x=>x.Rule.Auto)?"推荐清理":"可选清理";
@@ -185,7 +185,7 @@ public class Entry : INotifyPropertyChanged {
             if (IsProtected) return "勿动保护";
             if (CanClean) return Rule.Auto ? "推荐清理" : "可选清理";
             if (Installed) {
-                return Type == "程序目录" || (Record != null && Record.NoRemove) || Regex.IsMatch(Name, @"驱动|Driver|Runtime|Redistributable|Framework|SDK|Service|AntiCheat|运行库|运行时|系统组件|安全组件", RegexOptions.IgnoreCase)
+                return Type == "程序目录" || (Record != null && Record.NoRemove)
                     ? "建议保留"
                     : "按需卸载";
             }
@@ -229,7 +229,7 @@ public class Entry : INotifyPropertyChanged {
         get {
             if(ManualButton)return "可手动选择 "+ManualCount.ToString("N0")+" 个文件。请先核对内容，删除后可能需要重新下载数据或修复软件。";
             if (Record != null) return Record.Description + "  " + Note;
-            if (Group && Parts.Any(x=>x.Rule.TempFiles!=null || x.Rule.TempTree))return Note;
+            if (Group && Parts.Any(x=>x.Rule.RecentTemp || x.Rule.TempTree))return Note;
             if (Group && Selectable)return "右侧为总占用。勾选仅处理通过规则核验的 "+Parts.Sum(x=>x.Rule.Files.Count).ToString("N0")+" 个文件，其他内容保留。";
             if (CanClean) return Rule.Files.Count.ToString("N0") + " 个文件  ·  " + Note;
             return Note;
@@ -258,6 +258,7 @@ public class Entry : INotifyPropertyChanged {
 }
 
 public class Candidate {
+    internal IndexedFile Source {get;set;}
     public string Path { get; set; }
     public long Bytes { get; set; }
     public long Stamp { get; set; }
@@ -270,34 +271,15 @@ public class Rule {
     public string Name { get; set; }
     public string Why { get; set; }
     public string Kind { get; set; }
-    public string Pattern { get; set; }
     public int Days { get; set; }
     public int Style { get; set; }
     public bool TempTree;
-    internal Dictionary<string,IndexedFile> TempFiles;
-    internal HashSet<string> DiagnosticPaths;
+    internal bool RecentTemp;
     public bool Auto { get; set; }
     public List<Candidate> Files = new List<Candidate>();
 
-    public bool Match(string path, long size, long stamp, FileAttributes attr) {
-        if(TempFiles!=null){
-            IndexedFile file;
-            return TempFiles.TryGetValue(path,out file) && file.Size==size &&
-                new DateTime(file.Stamp,DateTimeKind.Utc).ToFileTimeUtc()==stamp && Cleaner.TempFile(file,attr);
-        }
-        if (size <= 0 || stamp <= 0 || stamp > DateTime.UtcNow.AddDays(-Days).ToFileTimeUtc() ||
-            (attr & (FileAttributes.System | FileAttributes.ReadOnly | FileAttributes.ReparsePoint | FileAttributes.Offline | FileAttributes.Directory | FileAttributes.Encrypted)) != 0 ||
-            !path.StartsWith(Root + @"\", StringComparison.OrdinalIgnoreCase)) {
-            return false;
-        }
-        string rel = path.Substring(Root.Length + 1);
-        if(DiagnosticPaths!=null && (!DiagnosticPaths.Contains(path) || (attr & FileAttributes.Hidden)!=0))return false;
-        if(TempTree && (Scanner.IsPrivateTemp(rel) || (attr & FileAttributes.Hidden)!=0))return false;
-        return rel.IndexOf(':') < 0 && !rel.Contains(@"..\") && Regex.IsMatch(rel, Pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    }
-
     public Entry Row() {
-        string note=DiagnosticPaths!=null || TempFiles!=null?Why:(Days==0?"近期":Days+" 天前的") + Kind + "。" + Why;
+        string note=RecentTemp?Why:(Days==0?"近期":Days+" 天前的") + Kind + "。" + Why;
         return new Entry(Name, Root, Files.Sum(f => f.Bytes), Kind, note, Style, false) {
             Rule = this,
             Chosen = Auto

@@ -69,24 +69,25 @@
       </Setter>
     </Style>
 
-    <!-- macOS Overlay ScrollBar -->
+    <!-- Visible Apple-Style ScrollBar -->
     <Style TargetType="ScrollBar">
-      <Setter Property="Width" Value="7"/>
-      <Setter Property="MinWidth" Value="7"/>
+      <Setter Property="Width" Value="10"/>
+      <Setter Property="MinWidth" Value="10"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ScrollBar">
-            <Grid Background="Transparent" Width="7">
+            <Grid Background="Transparent" Width="10">
+              <Border Background="#F2F2F7" CornerRadius="5" Margin="0,2"/>
               <Track Name="PART_Track" IsDirectionReversed="True">
                 <Track.Thumb>
-                  <Thumb>
+                  <Thumb MinHeight="40" Cursor="Hand">
                     <Thumb.Template>
                       <ControlTemplate TargetType="Thumb">
-                        <Border x:Name="thumb" Background="#D1D1D6" CornerRadius="3.5" Margin="1,3"/>
+                        <Border x:Name="thumb" Background="#9CA3AF" CornerRadius="4" Margin="1.5,2"/>
                         <ControlTemplate.Triggers>
                           <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="thumb" Property="Background" Value="#AEAEB2"/>
+                            <Setter TargetName="thumb" Property="Background" Value="#10B981"/>
                           </Trigger>
                           <Trigger Property="IsDragging" Value="True">
                             <Setter TargetName="thumb" Property="Background" Value="#059669"/>
@@ -101,6 +102,42 @@
           </ControlTemplate>
         </Setter.Value>
       </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto"/>
+          <Setter Property="MinWidth" Value="0"/>
+          <Setter Property="Height" Value="10"/>
+          <Setter Property="MinHeight" Value="10"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ScrollBar">
+                <Grid Background="Transparent" Height="10">
+                  <Border Background="#F2F2F7" CornerRadius="5" Margin="2,0"/>
+                  <Track Name="PART_Track" IsDirectionReversed="False">
+                    <Track.Thumb>
+                      <Thumb MinWidth="40" Cursor="Hand">
+                        <Thumb.Template>
+                          <ControlTemplate TargetType="Thumb">
+                            <Border x:Name="thumb" Background="#9CA3AF" CornerRadius="4" Margin="2,1.5"/>
+                            <ControlTemplate.Triggers>
+                              <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="thumb" Property="Background" Value="#10B981"/>
+                              </Trigger>
+                              <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="thumb" Property="Background" Value="#059669"/>
+                              </Trigger>
+                            </ControlTemplate.Triggers>
+                          </ControlTemplate>
+                        </Thumb.Template>
+                      </Thumb>
+                    </Track.Thumb>
+                  </Track>
+                </Grid>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Trigger>
+      </Style.Triggers>
     </Style>
 
     <!-- macOS Push Button (Secondary) -->
@@ -265,6 +302,37 @@
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
                 <Setter TargetName="box" Property="Background" Value="#F9DBA1"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="box" Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Soft Neutral Slate Pill Button -->
+    <Style x:Key="SoftSlateBtn" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Foreground" Value="#3A3A3C"/>
+      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="13,5.5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="box" Background="#EFEFF4" BorderBrush="#DCDCE1" BorderThickness="1" CornerRadius="7" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="box" Property="Background" Value="#E5E5EA"/>
+                <Setter TargetName="box" Property="BorderBrush" Value="#C7C7CC"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="box" Property="Background" Value="#D8D8DF"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="box" Property="Opacity" Value="0.4"/>
@@ -606,7 +674,7 @@
               <Ellipse Width="7" Height="7" Fill="#059669" Margin="0,0,6,0" VerticalAlignment="Center"/>
               <TextBlock Name="UsedText" FontSize="11.5" Foreground="#6E6E73" Margin="0,0,16,0"/>
               <Ellipse Width="7" Height="7" Fill="#34D399" Margin="0,0,6,0" VerticalAlignment="Center"/>
-              <TextBlock FontSize="11.5" Foreground="#6E6E73" Text="可清理 "/>
+              <TextBlock FontSize="11.5" Foreground="#6E6E73" Text="全盘可勾选 "/>
               <TextBlock Name="Amount" FontSize="11.5" FontWeight="SemiBold" Foreground="#1D1D1F" Margin="0,0,16,0" Text="—"/>
               <TextBlock FontSize="11.5" Foreground="#6E6E73" Text="推荐安全 "/>
               <TextBlock Name="Recommended" FontSize="11.5" FontWeight="SemiBold" Foreground="#059669" Text="—"/>
@@ -662,6 +730,8 @@
               </StackPanel>
             </Border>
             <Button Name="SystemIndex" Content="含系统文件" Style="{StaticResource MiniBtn}" Margin="0,0,6,0"/>
+            <Button Name="MapOrder" Content="相关性" Style="{StaticResource MiniBtn}" Margin="0,0,6,0" ToolTip="切换相关性、大小降序和大小升序"/>
+            <Button Name="Similar" Content="含相似" Style="{StaticResource MiniBtn}" Margin="0,0,6,0" ToolTip="默认没有直接命中时显示相似结果，点击可同时显示"/>
             <Button Name="Missing" Content="未读明细" Style="{StaticResource MiniBtn}"/>
           </StackPanel>
         </DockPanel>
@@ -861,8 +931,8 @@
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <Button Grid.Column="0" Name="SelectAuto" Content="仅选推荐" Margin="0,0,8,0"/>
-            <Button Grid.Column="1" Name="SelectNone" Content="取消全选" Margin="0,0,14,0"/>
+            <Button Grid.Column="0" Name="SelectAuto" Content="仅选推荐" Style="{StaticResource SoftGreenBtn}" Padding="13,5.5" FontSize="12.5" Margin="0,0,8,0"/>
+            <Button Grid.Column="1" Name="SelectNone" Content="取消全选" Style="{StaticResource SoftSlateBtn}" Padding="13,5.5" FontSize="12.5" Margin="0,0,14,0"/>
             <TextBlock Grid.Column="2" Name="Hint" Foreground="#86868B" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
           </Grid>
 

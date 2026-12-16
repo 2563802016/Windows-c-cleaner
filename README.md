@@ -4,7 +4,7 @@
 
 **只读分析 C 盘空间，按风险分级透明展示，逐文件独占句柄核验后再清理。**
 
-基于 C# + WPF 构建的轻量单文件桌面工具（内置 `.NET Framework 4.8` 编译，零第三方依赖），无需安装服务、不驻留后台、不修改注册表。界面完全参考 **Apple macOS 系统设计语言（Finder / 系统设置分栏 + 统一工具栏 + 仿 macOS 存储空间概览条 + 分段控制器）**，采用**纯白 + 翡翠绿**极简配色，并搭配全新设计的纯白绿极简 `.exe` 与应用图标。
+采用 [Rust 原生引擎](docs/rust-engine.md) 和原有 C# WPF 界面，单个 x64 EXE 内嵌引擎，无需安装服务、不驻留后台、不修改注册表。界面完全参考 **Apple macOS 系统设计语言（Finder / 系统设置分栏 + 统一工具栏 + 仿 macOS 存储空间概览条 + 分段控制器）**，采用**纯白 + 翡翠绿**极简配色，并搭配全新设计的纯白绿极简 `.exe` 与应用图标。
 
 <br clear="left">
 
@@ -32,21 +32,45 @@
   - **勿动保护（灰绿锁定）**：列出实际存在的系统安装维护目录、当前用户应用数据及共享数据目录并说明原因，彻底禁止勾选与删除。
 - **严格的文件删除安全边界**：
   - **无需 UAC 强制提权**：双击即可直接只读扫描，不触碰 `Windows`、`WinSxS`、`WindowsApps` 等受保护系统区域。
-  - **逐文件独占句柄核验**：清理前仅允许白名单路径（`LocalAppData` / `RoamingAppData`），拒绝系统属性、只读、离线、重解析点（软链/目录联接）、多硬链接（`Links != 1`）、被占用文件及受保护扩展名，并以 `GetFinalPathNameByHandle` 核对最终真实路径、大小与时间戳后执行删除。
+  - **逐文件独占句柄核验**：清理前仅允许当前扫描中通过分级校验的文件，手动清理需另行确认，拒绝系统属性、只读、离线、重解析点（软链/目录联接）、多硬链接（`Links != 1`）、被占用文件及受保护扩展名，并以 `GetFinalPathNameByHandle` 核对最终真实路径、大小与时间戳后执行删除。
   - **净释放统计与 CSV 导出**：清理前后对比 C 盘真实可用空间变化；支持一键导出 UTF-8 BOM 编码 CSV 报表（Excel 打开无乱码）。
 
 ---
 
+## 搜索
+
+七个页面共用 Rust 查询规则。空间地图搜索当前目录及子目录。清理页还可以组合软件名、别名和分类。
+
+| 输入 | 用途 |
+|---|---|
+| `pict\report` | 目录路径匹配 pict，名称匹配 report |
+| `baogao`、`bg` | 中文拼音或首字母 |
+| `*.log size:>10mb` | 扩展名与大小组合 |
+| `type:image dm:今天` | 今天修改的图片 |
+| `folder: cache` | 仅查找目录 |
+| `file: literal:xw` | 仅匹配文件名中的连续字符，关闭拼音及模糊匹配 |
+
+默认会在 `%LOCALAPPDATA%\CleanC` 保存目录索引，普通权限下可通过 USN 增量刷新。程序不主动提权。可查看[索引、隐私和停用方法](docs/rust-engine.md)及[性能测量](docs/search-performance.md)。
+
 ## 从源码构建与测试
 
-系统环境要求：64 位 Windows 10 / 11（自带 `.NET Framework 4.8` 与 PowerShell 5.1，无需额外安装 SDK）。
+运行需要 64 位 Windows 10 / 11 和 .NET Framework 4.8。编译还需要 PowerShell 5.1、Rust 2024 edition 的稳定版工具链以及对应的 x64 Windows 链接器。
 
 ```powershell
 # 1. 编译生成单文件 CleanC.exe（位于仓库根目录）
 powershell -NoProfile -ExecutionPolicy Bypass -File src\build.ps1
 
-# 2. 运行安全边界单元测试（路径白名单、硬链接、独占锁、保护项与 CSV 导出校验）
+# 2. 测试 Rust 清理规则、文件保护和 CSV 转义
+cargo test --release --locked
+
+# 3. 对比搜索结果，验证 WPF 流程
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-search.ps1 -IncludeSystem
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-search.ps1 -Delta
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-discovery.ps1
+
+# 4. 运行 Rust 安全测试和五轮重复清理验证
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-repeat-cleanup.ps1 -Rounds 5
 ```
 
 ### 重新生成图标
@@ -64,21 +88,23 @@ powershell -STA -NoProfile -ExecutionPolicy Bypass -File icon\make-icon.ps1 -Pre
 ## 项目结构
 
 ```text
+├── Cargo.toml             Rust 动态库和依赖版本
+├── rust\                  扫描、索引、软件识别、清理和导出
 ├── src\
 │   ├── Program.cs         应用入口
 │   ├── MainWindow.xaml    极简纯白 + 翡翠绿主题 WPF 界面布局
 │   ├── MainWindow.cs      交互逻辑、Treemap 绘制与自定义弹窗
-│   ├── Engine.cs          只读空间扫描器、清理规则与保护清单
-│   ├── Cleaner.cs         独占句柄安全清理、日志与 CSV 导出
+│   ├── RustBridge.cs      引擎校验加载和索引查询接口
+│   ├── RustScanner.cs     绑定扫描结果和清理操作
 │   ├── Models.cs          数据模型与响应式绑定属性
 │   ├── Icons.cs           极简线性矢量图标集与克制绿灰配色表
 │   ├── App.manifest       Per-Monitor V2 高分屏清单
 │   ├── CleanC.ico         多尺寸极简白绿几何应用与 EXE 图标
-│   └── build.ps1          零依赖一键构建脚本
+│   └── build.ps1          编译 Rust 并嵌入 WPF 程序
 ├── icon\
 │   └── make-icon.ps1      纯 WPF 矢量超采样图标生成器
 ├── tests\
-│   ├── SafetyTests.cs     核心删除安全边界单元测试
+│   ├── SearchTests.cs     索引与界面数据核验
 │   └── run-tests.ps1      测试运行脚本
 ├── docs\
 │   ├── icon.png           应用图标预览
@@ -89,4 +115,4 @@ powershell -STA -NoProfile -ExecutionPolicy Bypass -File icon\make-icon.ps1 -Pre
 
 ## 许可
 
-[MIT](LICENSE)
+[MIT](LICENSE) · [第三方依赖许可](THIRD-PARTY-NOTICES.txt)

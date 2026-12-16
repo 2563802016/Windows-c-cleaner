@@ -1,63 +1,15 @@
 using System;
-using System.IO;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Collections.Generic;
-using Windows.Management.Deployment;
-using Windows.ApplicationModel;
 
 namespace CleanC {
-public static class Removal {
-    static bool Removable(Package p) {
-        return !p.IsFramework && !p.IsResourcePackage && !p.IsBundle && !p.IsDevelopmentMode &&
-            p.SignatureKind==PackageSignatureKind.Store && !p.Id.Name.StartsWith("Microsoft.",StringComparison.OrdinalIgnoreCase) &&
-            !p.Id.Name.StartsWith("MicrosoftWindows",StringComparison.OrdinalIgnoreCase);
-    }
-    public static void CheckPackages(Scanner scan){
-        try {
-            var allowed=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach(var p in new PackageManager().FindPackagesForUser("")) {
-                try{if(Removable(p))allowed.Add(p.Id.FullName);}catch{}
-            }
-            foreach(var app in scan.Pages[1])if(app.PackageId!=null)app.StoreReady=allowed.Contains(app.PackageId);
-        }catch{ /* Systems without package deployment still support desktop programs. */ }
-    }
-    public static bool? Present(Entry app){
-        if(app.Record!=null)return app.Record.Registered();
-        if(app.PackageId==null)return null;
-        try{return new PackageManager().FindPackagesForUser("").Any(p=>p.Id.FullName==app.PackageId);}catch{return null;}
-    }
-    public static async Task<int> Execute(Entry app, ProcessStartInfo approved) {
-        if(!app.CanUninstall || Present(app)!=true)throw new InvalidOperationException("应用登记已变化，请重新扫描。");
-        if(app.StoreReady){
-            var manager=new PackageManager();
-            var package=manager.FindPackagesForUser("").Single(p=>p.Id.FullName==app.PackageId);
-            if(!Removable(package))throw new InvalidOperationException("此包受保护，未进行卸载。");
-            var op=manager.RemovePackageAsync(package.Id.FullName);
-            while(op.Status==Windows.Foundation.AsyncStatus.Started)await Task.Delay(250);
-            var result=op.GetResults();
-            if(result.ExtendedErrorCode!=null)throw new InvalidOperationException(result.ErrorText);
-            return 0;
-        }
-        var actual=app.Record.StartInfo();
-        if(actual==null||approved==null||actual.FileName!=approved.FileName||actual.Arguments!=approved.Arguments)
-            throw new InvalidOperationException("卸载路径发生变化，请重新扫描。");
-        using(var process=Process.Start(actual)){
-            if(process==null)return -1;
-            await Task.Run(()=>process.WaitForExit());
-            int code=process.ExitCode;
-            if(code==0)for(int i=0;i<12 && app.Record.Registered()==true;i++)await Task.Delay(500);
-            return code;
-        }
-    }
-}
 public partial class MainWindowController {
     List<Entry> postRows=new List<Entry>();
     int removalExit;
     async void StartRemoval(Entry x){
         if(!ready||!x.CanUninstall)return;
-        var info=x.Record==null?null:x.Record.StartInfo();
+        var info=x.Record;
         var roots=scan.ProductRoots(x).Where(path=>path.StartsWith(Scanner.Root,StringComparison.OrdinalIgnoreCase)).ToArray();
         var before=scan.ProductCaches(x);
         var lines=new List<string>{x.StoreReady?"商店包  "+x.PackageId:"卸载程序  "+info.FileName+" "+info.Arguments};
@@ -72,7 +24,7 @@ public partial class MainWindowController {
         T("EmptyTitle").Text="正在卸载 "+x.Name;
         T("EmptyHint").Text="如有卸载向导，请先完成操作。随后自动复查 C 盘。";
         try{
-            removalExit=await Removal.Execute(x,info);
+            removalExit=await Task.Run(()=>scan.Uninstall(x));
             pendingReview=x;
         }catch(Exception ex){ShowInfoDialog("卸载未完成",ex.Message);}
         finally{cleaning=false;B("Refresh").IsEnabled=true;Run();}
@@ -80,7 +32,7 @@ public partial class MainWindowController {
     void FinishReview(){
         lastReview=pendingReview;pendingReview=null;
         var app=lastReview;
-        bool? present=Removal.Present(app);
+        bool? present=Scanner.Present(app);
         string status=present==true?"登记仍在，可能取消或尚未完成。":present==false?"原安装登记已移除。":"无法确认卸载状态。";
         if(removalExit!=0)status+=" 返回码 "+removalExit+"。";
         var related=scan.ReviewFor(app).ToList();

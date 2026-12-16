@@ -89,7 +89,7 @@ public partial class MainWindowController {
             clearQuery.Visibility=empty?Visibility.Collapsed:Visibility.Visible;
             list.UnselectAll();
             string term=query.Text.Trim();
-            list.ItemsSource=term.Length==0?files:files.Where(f=>f.Full.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0).ToList();
+            list.ItemsSource=term.Length==0?files:Native.Filter(term,files.Select(f=>f.Row()).ToList(),null).Select(i=>files[i]).ToList();
             update();
         };
         clearQuery.Click+=(s,e)=>query.Clear();
