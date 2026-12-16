@@ -83,6 +83,7 @@ public partial class Scanner : IDisposable {
                 }
             }
         }))==0)throw new InvalidDataException("无法读取软件关联信息");
+        result.Caches.RemoveAll(e=>e.Evidence.Count==0);
         return result;
     }
     public string[] ProductRoots(Entry app){return Related(app).Paths.ToArray();}
@@ -171,7 +172,7 @@ public partial class Scanner : IDisposable {
                                     var entry=file.Row();entry.Note=Guide(entry.Path,false);Pages[3].Add(entry);
                                 }
                                 string reason;
-                                if(PreviousFailures.Count!=0&&PreviousFailures.TryGetValue(file.Full,out reason))Issue(file.Full,file.Size,"上次跳过 · "+reason);
+                                if(PreviousFailures.Count!=0&&PreviousFailures.TryGetValue(file.Full,out reason))Issue(file.Full,file.Size,"上次未删除 · "+reason);
                                 break;
                             }
                             case 4:{
@@ -312,7 +313,7 @@ public static partial class Cleaner {
     static readonly string[] Reasons={"","未通过安全复核","Windows 资源保护","链接或目录已变化","文件被占用","权限不足","扫描后文件已变化","无法读取文件信息","硬链接保护","最终路径不一致","文件删除失败"};
     static bool RemoveItem(Scanner scan,IndexedFile file,out string reason,bool explicitFile=false){
         reason=Reasons[1];
-        if(file==null||(!explicitFile&&file.Level==0)||file.SystemArea||file.Id<0||file.Id>=scan.Files.Count||file!=scan.Files[file.Id])return false;
+        if(file==null||file.Removed||(!explicitFile&&file.Level==0)||file.SystemArea||file.Id<0||file.Id>=scan.Files.Count||file!=scan.Files[file.Id])return false;
         int result=Native.Remove(scan.Snapshot,file.Id,file.Level==0?(byte)4:file.Level);
         reason=Reasons[result];return result==0;
     }

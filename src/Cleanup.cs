@@ -1,0 +1,179 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+
+namespace CleanC {
+public partial class MainWindowController {
+    sealed class DeleteItem {
+        internal Entry Row;
+        internal Candidate Candidate;
+        internal IndexedFile File;
+    }
+
+    sealed class BatchProgress {
+        internal volatile int Completed;
+        internal volatile string Path="正在核对本次选择";
+        internal volatile bool Checking;
+        internal volatile int Total;
+    }
+
+    Window ProgressSheet(string title,BatchProgress progress,int total,out DispatcherTimer pulse){
+        progress.Total=total;
+        var dialog=CreateSheet(title,510,0,false);
+        var body=new StackPanel{Margin=new Thickness(22,18,22,18)};
+        var caption=new TextBlock{Text=title,FontSize=15,FontWeight=FontWeights.SemiBold};
+        var bar=new ProgressBar{Maximum=Math.Max(1,total),Height=7,Foreground=Color("#059669"),
+            Background=Color("#E6F6EE"),BorderThickness=new Thickness(0),Margin=new Thickness(0,12,0,9)};
+        var path=new TextBlock{Text=progress.Path,TextTrimming=TextTrimming.CharacterEllipsis,FontSize=12};
+        body.Children.Add(caption);body.Children.Add(bar);body.Children.Add(path);
+        body.Children.Add(new TextBlock{Text="可继续浏览主窗口，关闭此窗将在后台继续。",FontSize=11.5,
+            Foreground=Color("#6E6E73"),Margin=new Thickness(0,12,0,0)});
+        SetSheetContent(dialog,title,body);
+        // Limit progress updates to ten per second even for large batches.
+        pulse=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
+        pulse.Tick+=(s,e)=>{
+            int n=progress.Completed;
+            int limit=progress.Total;
+            bar.IsIndeterminate=limit==0;
+            bar.Maximum=Math.Max(limit,1);
+            caption.Text=(progress.Checking?"复查本次涉及的路径":title)+(limit==0?"":"    "+n.ToString("N0")+" / "+limit.ToString("N0"));
+            bar.Value=n;
+            path.Text=progress.Path;path.ToolTip=progress.Path;
+        };
+        pulse.Start();
+        dialog.Show();
+        return dialog;
+    }
+
+    static long FreeBytes(long fallback){
+        try{return new DriveInfo("C").AvailableFreeSpace;}
+        catch(IOException){return fallback;}
+        catch(UnauthorizedAccessException){return fallback;}
+    }
+
+    async Task DeleteConfirmed(IEnumerable<DeleteItem> selection){
+        if(!ready||cleaning)return;
+        var items=selection.GroupBy(i=>i.File.Id).Select(g=>g.First()).ToList();
+        if(items.Count==0)return;
+        var progress=new BatchProgress();
+        DispatcherTimer pulse;
+        var dialog=ProgressSheet("正在删除所选文件",progress,items.Count,out pulse);
+        cleaning=true;
+        B("Refresh").IsEnabled=B("Clean").IsEnabled=false;
+        var result=new CleanResult();
+        var removed=new List<IndexedFile>();
+        var related=new List<string>();
+        var watch=Stopwatch.StartNew();
+        lastFailures.Clear();
+        try{
+            await Task.Run(()=>{
+                result.FreeBefore=FreeBytes(0);
+                var active=scan.ActiveVersions(items.Select(i=>i.File));
+                foreach(var item in items){
+                    var f=item.File;
+                    progress.Path=f.Full;
+                    string reason;
+                    bool ok;
+                    if(active.Any(root=>Scanner.Under(f.Parent,root))){
+                        ok=false;reason="旧版组件仍在使用或无法核实状态";
+                    }else if(item.Candidate==null){
+                        ok=Cleaner.RemoveManual(scan,item.Row,f,out reason);
+                    }else{
+                        ok=Cleaner.Remove(scan,item.Row.Rule,item.Candidate,out reason);
+                    }
+                    if(ok){
+                        removed.Add(f);
+                        result.DeletedCount++;
+                        result.DeletedBytes+=f.Size;
+                    }else lastFailures[f.Full]=reason;
+                    progress.Completed++;
+                }
+                // Recheck only failed paths. Find other known cleanup candidates
+                // in the same folders from the index, without opening those files.
+                var folders=items.GroupBy(i=>i.File.Parent,StringComparer.OrdinalIgnoreCase).ToList();
+                progress.Completed=0;
+                progress.Total=folders.Count;
+                progress.Checking=true;
+                var selected=new HashSet<int>(items.Select(i=>i.File.Id));
+                foreach(var group in folders){
+                    progress.Path=group.Key;
+                    foreach(var item in group){
+                        if(lastFailures.Count==0)break;
+                        string path=item.File.Full;
+                        if(lastFailures.ContainsKey(path)&&Missing(path)){
+                            removed.Add(item.File);
+                            lastFailures[path]="文件已不存在";
+                        }
+                    }
+                    foreach(var file in scan.Index.FilesIn(group.Key)){
+                        if(file.Level>0&&!file.SystemArea&&!selected.Contains(file.Id))
+                            related.Add(file.DisplaySize+"    "+file.Full);
+                    }
+                    progress.Completed++;
+                }
+                result.FailedCount=lastFailures.Count;
+                result.FreeAfter=FreeBytes(result.FreeBefore);
+            });
+            Cleaner.WriteLog(string.Format("清理完成：删除 {0} 个文件（{1}），未删除 {2} 个，处理耗时 {3} ms，仅更新本次涉及的路径",
+                result.DeletedCount,Entry.Format(result.DeletedBytes),result.FailedCount,watch.ElapsedMilliseconds));
+        }catch(Exception ex){
+            dialog.Close();
+            ShowInfoDialog("清理中断","已删除 "+result.DeletedCount+" 个文件。"+ex.Message);
+            return;
+        }finally{
+            pulse.Stop();
+            cleaning=false;
+            B("Refresh").IsEnabled=true;
+            RefreshAffected(removed);
+        }
+        if(!dialog.IsVisible)dialog=CreateSheet("清理完成",510,0,false);
+        ShowReportDialog(dialog,result,related);
+    }
+
+    static bool Missing(string path){
+        try{File.GetAttributes(path);}
+        catch(FileNotFoundException){return true;}
+        catch(DirectoryNotFoundException){return true;}
+        catch(IOException){}
+        catch(UnauthorizedAccessException){}
+        return false;
+    }
+
+    void RefreshAffected(List<IndexedFile> removed){
+        ResetCacheSelection();
+        scan.ApplyRemoved(removed);
+        UpdateTotals();
+        postRows.RemoveAll(e=>e.Evidence!=null&&e.Evidence.Count==0);
+        mapLevels.Clear();mapData=null;
+        if(page==5||page==6){
+            children=scan.Browse(folder);
+            appIcons.ApplyToBrowser(children);
+        }
+        if(page>=6&&activeSearch==null&&!mapDelay.IsEnabled){
+            // Preserve the current search and page without running the query again.
+            if(matched!=null){
+                matched.RemoveAll(f=>{
+                    if(!f.Removed)return false;
+                    previousSearch.Bytes-=f.Size;
+                    return true;
+                });
+                offset=Math.Min(offset,Math.Max(0,matched.Count-1)/PageSize*PageSize);
+            }
+            FolderStats stats;
+            if(scan.Index.TryStats(folder,out stats)){
+                if(page==7)T("ScopeTitle").Text="C 盘全部文件  ·  "+stats.Files.ToString("N0")+" 项  ·  "+Entry.Format(stats.Bytes);
+                else T("ScopeNote").Text=Entry.Format(stats.Bytes)+"  ·  "+stats.Detail;
+                T("ScopeNote").ToolTip=T("ScopeNote").Text;
+            }
+            if(page==6){mapData=children;Draw();}
+            DisplayFiles();
+        }else Render();
+    }
+}
+}

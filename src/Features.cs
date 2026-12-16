@@ -43,7 +43,7 @@ public partial class MainWindowController {
     }
     List<IndexedFile> matched;
     List<Entry> mapData;
-    Entry pendingReview,lastReview;
+    Entry lastReview;
     string reviewStatus="";
     void WireFeatures(){
         mapDelay.Tick+=(s,e)=>{mapDelay.Stop();if(page>=6)Render();};
@@ -64,7 +64,7 @@ public partial class MainWindowController {
         };
         B("Programs").Click+=(s,e)=>{programMode=0;Navigate(1,Scanner.Root);};
         B("Leftovers").Click+=(s,e)=>{programMode=1;Navigate(1,Scanner.Root);};
-        B("After").Click+=(s,e)=>{if(lastReview!=null){pendingReview=lastReview;Run();}};
+        B("After").Click+=(s,e)=>{if(lastReview!=null&&!cleaning)ReviewRemoval(lastReview,false);};
     }
     async void RenderMap(string q){
         CancelMapSearch();

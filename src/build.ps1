@@ -31,6 +31,7 @@ if (-not (Test-Path $ico)) {
 
 $refs = @('WindowsBase', 'PresentationCore', 'PresentationFramework') | ForEach-Object { "/r:$fx\WPF\$_.dll" }
 $sources = @(
+    (Join-Path $PSScriptRoot 'Cleanup.cs'),
     (Join-Path $PSScriptRoot 'Removal.cs'),
     (Join-Path $PSScriptRoot 'RustBridge.cs'),
     (Join-Path $PSScriptRoot 'ManualDialog.cs'),

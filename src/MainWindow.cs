@@ -38,7 +38,7 @@ public partial class MainWindowController {
     static readonly string[] FilterLabels = { "全部", "推荐", "可选" };
     static readonly string[] Hints = {
         "推荐项和用户 Temp 默认选中，清理前请核对。",
-        "点击「卸载」启动原厂向导，结束后复查 C 盘。其他盘大小采用登记值。",
+        "点击「卸载」启动原厂向导，结束后只复查关联位置。其他盘大小采用登记值。",
         "按应用数据目录展示，可能含聊天记录、配置与存档，建议应用内管理。",
         "仅列出 100 MB 及以上单文件，虚拟磁盘或镜像请核对后再处理。",
         "个人用户目录仅供容量分析，请在备份后自行整理。",
@@ -363,7 +363,7 @@ public partial class MainWindowController {
         Find<Ellipse>("StatusDot").Fill = Color("#F59E0B");
     }
 
-    readonly Dictionary<string,string> lastSkipped=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string,string> lastFailures=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
     async void Run() {
         if (cleaning || timer.IsEnabled) return;
         ResetCacheSelection();mapLevels.Clear();
@@ -379,10 +379,10 @@ public partial class MainWindowController {
         if(scan!=null)scan.Dispose();
         scan = new Scanner();
         appIcons=new AppIcons();
-        foreach(var pair in lastSkipped)scan.PreviousFailures[pair.Key]=pair.Value;
+        foreach(var pair in lastFailures)scan.PreviousFailures[pair.Key]=pair.Value;
         matched = null; mapData = null; previousSearch=null;
         stop = new CancellationTokenSource();
-        T("EmptyTitle").Text = pendingReview==null?"正在只读分析 C 盘空间":"正在复查 "+pendingReview.Name+" 的缓存";
+        T("EmptyTitle").Text = "正在只读分析 C 盘空间";
         T("Hint").Text = "全盘只读索引  ·  系统文件与未核验内容锁定";
         T("RefreshLabel").Text = "停止";
         timer.Start();
@@ -395,27 +395,11 @@ public partial class MainWindowController {
             timer.Stop();
             Lock(false);
 
-            var cleanable = scan.Pages[0].Where(x => x.CanClean).ToList();
-            cleanableBytes = scan.AppLocations.Sum(x=>x.SelectableBytes);
-            T("Amount").ToolTip="包含推荐、可选和待确认项。清理时会跳过被占用或已变更的文件。";
-            Drive();
-
-            T("Amount").Text = Entry.Format(cleanableBytes);
-            T("Recommended").Text = Entry.Format(cleanable.Where(x => x.Rule.Auto).Sum(x => x.Size));
-
-            for (int i = 0; i < 5; i++) {
-                navCounts[i].Text = (i==0?scan.AppLocations.Select(r=>r.OwnerLabel).Distinct(StringComparer.OrdinalIgnoreCase).Count():scan.Pages[i].Count).ToString();
-            }
-
-            Find<Ellipse>("StatusDot").Fill = Color("#10B981");
-            T("SidebarShieldText").Text = Program.IsAdministrator()?"管理员扫描完成":"扫描完成";
-            T("Status").ToolTip = scan.ScanMethod+" · 已扫描可读目录合计 " + Entry.Format(scan.Dirs.ContainsKey(Scanner.Root) ? scan.Dirs[Scanner.Root] : 0);
-            navCounts[7].Text=scan.Count.ToString("N0");
-            T("Status").Text = string.Format("{0:N0} 文件 · {1:N0} 目录",scan.Count,scan.Dirs.Count);
+            UpdateTotals();
             Cleaner.WriteLog("扫描完成：读取 " + scan.Count + " 个文件，可勾选位置 " + scan.AppLocations.Count + " 个，其中待确认 " + scan.AppLocations.Count(x=>x.ManualPath) + " 个");
             LoadIcons(scan,stop.Token);
-            if (pendingReview != null) FinishReview();
-            else Navigate(0, Scanner.Root);
+            lastReview=null;postRows.Clear();
+            Navigate(0, Scanner.Root);
         } catch (Exception ex) {
             Lock(true);
             Show("Busy", false);
@@ -427,6 +411,26 @@ public partial class MainWindowController {
             timer.Stop();
             T("RefreshLabel").Text = "重新扫描";
         }
+    }
+
+    void UpdateTotals(){
+        var cleanable = scan.Pages[0].Where(x => x.CanClean).ToList();
+        cleanableBytes = scan.AppLocations.Sum(x=>x.SelectableBytes);
+        T("Amount").ToolTip="包含推荐、可选和待确认项。清理后会统一列出未删除的文件和原因。";
+        Drive();
+
+        T("Amount").Text = Entry.Format(cleanableBytes);
+        T("Recommended").Text = Entry.Format(cleanable.Where(x => x.Rule.Auto).Sum(x => x.Size));
+
+        for (int i = 0; i < 5; i++) {
+            navCounts[i].Text = (i==0?scan.AppLocations.Select(r=>r.OwnerLabel).Distinct(StringComparer.OrdinalIgnoreCase).Count():scan.Pages[i].Count).ToString();
+        }
+
+        Find<Ellipse>("StatusDot").Fill = Color("#10B981");
+        T("SidebarShieldText").Text = Program.IsAdministrator()?"管理员扫描完成":"扫描完成";
+        T("Status").ToolTip = scan.ScanMethod+" · 已扫描可读目录合计 " + Entry.Format(scan.Dirs.ContainsKey(Scanner.Root) ? scan.Dirs[Scanner.Root] : 0);
+        navCounts[7].Text=scan.Count.ToString("N0");
+        T("Status").Text = string.Format("{0:N0} 文件 · {1:N0} 目录",scan.Count,scan.Dirs.Count);
     }
 
     void ApplyIcons(Dictionary<Entry,ImageSource> images){
@@ -602,6 +606,7 @@ public partial class MainWindowController {
             B("Clean").Content="删除所选文件";
             B("Clean").IsEnabled=n>0;
         }
+        if(cleaning)B("Clean").IsEnabled=false;
     }
 
     void Choose(bool auto) {
@@ -1002,8 +1007,8 @@ public partial class MainWindowController {
         d.ShowDialog();
     }
 
-    void ShowReportDialog(CleanResult res) {
-        var d = CreateSheet("清理完成", 500, 0, false);
+    void ShowReportDialog(Window d,CleanResult res,List<string> related) {
+        d.Title="清理完成";
         var root = new StackPanel { Margin = new Thickness(22, 18, 22, 20) };
 
         var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 16) };
@@ -1018,7 +1023,7 @@ public partial class MainWindowController {
         head.Children.Add(badge);
         var titles = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         titles.Children.Add(new TextBlock { Text = "本轮清理已完成", FontSize = 16, FontWeight = FontWeights.Bold, Foreground = Color("#1D1D1F") });
-        titles.Children.Add(new TextBlock { Text = "即将刷新 C 盘最新空间状态", FontSize = 12, Foreground = Color("#86868B"), Margin = new Thickness(0, 2, 0, 0) });
+        titles.Children.Add(new TextBlock { Text = "本次涉及的目录和可用空间已更新", FontSize = 12, Foreground = Color("#86868B"), Margin = new Thickness(0, 2, 0, 0) });
         head.Children.Add(titles);
         root.Children.Add(head);
 
@@ -1027,7 +1032,7 @@ public partial class MainWindowController {
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition());
 
-        AddReportCard(grid, 0, "已删除文件", res.DeletedCount.ToString("N0") + " 个", "跳过 " + res.SkippedCount + " 个", "#1D1D1F");
+        AddReportCard(grid, 0, "已删除文件", res.DeletedCount.ToString("N0") + " 个", res.FailedCount==0?"全部处理完成":"未删除 "+res.FailedCount+" 个", "#1D1D1F");
         AddReportCard(grid, 1, "文件大小合计", Entry.Format(res.DeletedBytes), "句柄核验通过", "#059669");
         string deltaText = res.NetChange >= 0 ? ("+" + Entry.Format(res.NetChange)) : ("-" + Entry.Format(-res.NetChange));
         AddReportCard(grid, 2, "C 盘净变化", deltaText, "可用 " + Entry.Format(res.FreeAfter), "#059669");
@@ -1038,6 +1043,30 @@ public partial class MainWindowController {
             TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Foreground = Color("#86868B"), Margin = new Thickness(0, 0, 0, 16)
         });
 
+        if(lastFailures.Count>0){
+            root.Children.Add(new TextBlock{
+                Text=string.Join("    ·    ",lastFailures.Values.GroupBy(reason=>reason).Select(g=>g.Key+" "+g.Count()+" 个")),
+                TextWrapping=TextWrapping.Wrap,Foreground=Color("#B45309"),Margin=new Thickness(0,0,0,10)
+            });
+            var details=new ListBox{
+                MaxHeight=155,BorderThickness=new Thickness(0),Background=Color("#F5F5F7"),
+                FontSize=12,Margin=new Thickness(0,0,0,14),
+                ItemsSource=lastFailures.Select(p=>p.Value+"    "+p.Key).ToList()
+            };
+            ScrollViewer.SetHorizontalScrollBarVisibility(details,ScrollBarVisibility.Disabled);
+            var text=new FrameworkElementFactory(typeof(TextBlock));
+            text.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding());
+            text.SetValue(TextBlock.TextWrappingProperty,TextWrapping.Wrap);
+            text.SetValue(TextBlock.MarginProperty,new Thickness(5,3,5,3));
+            details.ItemTemplate=new DataTemplate{VisualTree=text};
+            root.Children.Add(details);
+        }
+        var foot=new DockPanel();
+        if(related.Count>0){
+            var inspect=new Button{Content="同目录其他清理项 ("+related.Count.ToString("N0")+")",HorizontalAlignment=HorizontalAlignment.Left};
+            inspect.Click+=(s,e)=>ShowListDialog("关联文件","仅列出同目录中已索引、未选入本轮的清理项。这些文件已保留。",related,false);
+            foot.Children.Add(inspect);
+        }
         var ok = new Button {
             Content = "完成",
             Style = (Style)Window.Resources["PrimaryBtn"],
@@ -1046,9 +1075,10 @@ public partial class MainWindowController {
             IsDefault = true
         };
         ok.Click += (s, e) => d.Close();
-        root.Children.Add(ok);
+        foot.Children.Add(ok);
+        root.Children.Add(foot);
         SetSheetContent(d, "清理完成", root);
-        d.ShowDialog();
+        if(!d.IsVisible)d.Show();
     }
 
     void AddReportCard(Grid grid, int col, string label, string val, string sub, string valHex) {
@@ -1068,7 +1098,7 @@ public partial class MainWindowController {
     }
 
     void Clean() {
-        if (!ready) return;
+        if (!ready || cleaning) return;
         if(page>=6){
             if(activeSearch==null&&selectedFiles.Count>0)CleanPicked(selectedFiles.Values.ToList());
             return;
@@ -1079,6 +1109,7 @@ public partial class MainWindowController {
         CleanPicked(picked,view.Where(x=>x.ManualMarked).ToList(),view.Count(e=>e.HasSelection));
     }
     async void CleanPicked(List<Entry> picked,List<Entry> explicitPaths=null,int locationCount=0) {
+        if(cleaning||!ready)return;
         if(explicitPaths==null)explicitPaths=new List<Entry>();
         if (picked.Count == 0 && explicitPaths.Count==0) return;
         var extra=explicitPaths.Where(x=>x.ManualMarked).SelectMany(x=>scan.ManualList(x).Select(f=>new{Row=x,File=f})).ToList();
@@ -1098,65 +1129,13 @@ public partial class MainWindowController {
         string msg = "共选中 " + (locationCount>0?locationCount:picked.Count) + " 项，" + (picked.Sum(x => x.Rule.Files.Count)+extra.Count).ToString("N0") +
             " 个文件，所选逻辑大小 " + Entry.Format(picked.Sum(x => x.Size)+extra.Sum(i=>i.File.Size)) +
             "。\n文件将永久删除，请确认已关闭相关应用并核对以下清单：";
-        if(explicitPaths.Any(e=>e.Type.EndsWith("旧版")))msg="旧版本仍在使用时会跳过，共享文件可能不会释放对应磁盘空间。\n"+msg;
+        if(explicitPaths.Any(e=>e.Type.EndsWith("旧版")))msg="仍在使用的旧版本会保留，共享文件可能不会释放对应磁盘空间。\n"+msg;
         if(picked.Any(e=>e.Rule.RecentTemp))msg="包含用户 Temp 中的近期文件和安装程序。请先保存工作并退出安装程序。\n"+msg;
         if (!ShowListDialog("确认永久删除", msg, list, true)) return;
 
-        Lock(true);
-        cleaning = true;
-        B("Refresh").IsEnabled = false;
-        T("EmptyTitle").Text = "正在安全核验并清理文件";
-        T("EmptyHint").Text = "正在验证独占句柄与路径白名单...";
-
-        long freeBefore = 0;
-        try { freeBefore = new DriveInfo("C").AvailableFreeSpace; } catch { }
-
-        lastSkipped.Clear();
-        int done = 0, skip = 0;
-        long sum = 0;
-        try {
-            await Task.Run(() => {
-                var active=scan.ActiveVersions(extra.Select(i=>i.File).Concat(picked.SelectMany(item=>item.Rule.Files).Select(f=>f.Source)));
-                foreach(var i in extra){
-                    if(active.Any(root=>Scanner.Under(i.File.Parent,root))){lastSkipped[i.File.Full]="旧版本仍在使用，请关闭相关软件后重试";skip++;continue;}
-                    string why;
-                    if(Cleaner.RemoveManual(scan,i.Row,i.File,out why)){done++;sum+=i.File.Size;}
-                    else {lastSkipped[i.File.Full]=why;skip++;}
-                }
-                foreach (var item in picked) {
-                    foreach (var file in item.Rule.Files) {
-                        if(active.Any(root=>Scanner.Under(file.Path,root))){lastSkipped[file.Path]="旧版本仍在使用，请关闭相关软件后重试";skip++;continue;}
-                        string reason;
-                        if (Cleaner.Remove(scan, item.Rule, file,out reason)) {
-                            done++;
-                            sum += file.Bytes;
-                        } else {
-                            lastSkipped[file.Path]=reason;
-                            skip++;
-                        }
-                    }
-                }
-            });
-
-            long freeAfter = freeBefore;
-            try { freeAfter = new DriveInfo("C").AvailableFreeSpace; } catch { }
-
-            var result = new CleanResult {
-                DeletedCount = done,
-                SkippedCount = skip,
-                DeletedBytes = sum,
-                FreeBefore = freeBefore,
-                FreeAfter = freeAfter
-            };
-            Cleaner.WriteLog(string.Format("清理完成：删除 {0} 个文件（{1}），跳过 {2} 个，C 盘净变化 {3}",
-                done, Entry.Format(sum), skip, Entry.Format(Math.Max(0, result.NetChange))));
-            ShowReportDialog(result);
-        } finally {
-            cleaning = false;
-            B("Refresh").IsEnabled = true;
-            Run();
-        }
+        var tasks=extra.Select(i=>new DeleteItem{Row=i.Row,File=i.File})
+            .Concat(picked.SelectMany(item=>item.Rule.Files.Select(f=>new DeleteItem{Row=item,File=f.Source,Candidate=f})));
+        await DeleteConfirmed(tasks);
     }
-
 }
 }

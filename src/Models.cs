@@ -304,7 +304,7 @@ public class Rule {
 
 public class CleanResult {
     public int DeletedCount { get; set; }
-    public int SkippedCount { get; set; }
+    public int FailedCount { get; set; }
     public long DeletedBytes { get; set; }
     public long FreeBefore { get; set; }
     public long FreeAfter { get; set; }

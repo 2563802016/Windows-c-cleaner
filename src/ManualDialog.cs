@@ -110,28 +110,8 @@ public partial class MainWindowController {
             string msg="即将永久删除 "+picked.Count.ToString("N0")+" 个文件，共 "+Entry.Format(picked.Sum(f=>f.Size))+
                 "。此操作不能撤销，可能损坏软件或丢失个人数据。请确认下方路径并自行承担风险。";
             if(!ShowListDialog("手动删除 · 最后确认",msg,picked.Select(f=>f.DisplaySize+"    "+f.Full),true,"我已了解风险，永久删除"))return;
-            cleaning=true;Lock(true);B("Refresh").IsEnabled=false;
-            T("EmptyTitle").Text="正在逐个复核手动选择的文件";
-            T("EmptyHint").Text="跳过受保护、已变化或无法独占打开的文件";
-            lastSkipped.Clear();
-            int done=0;long sum=0;
-            await Task.Run(()=>{
-                var active=scan.ActiveVersions(picked);
-                foreach(var f in picked){
-                    if(active.Any(root=>Scanner.Under(f.Parent,root))){lastSkipped[f.Full]="旧版本仍在使用，请关闭相关软件后重试";continue;}
-                    string why;
-                    if(Cleaner.RemoveManual(scan,row,f,out why)){done++;sum+=f.Size;}
-                    else lastSkipped[f.Full]=why;
-                }
-            });
-            string result="已删除 "+done+" 个文件，合计 "+Entry.Format(sum)+"，跳过 "+lastSkipped.Count+" 个。";
-            Cleaner.WriteLog("手动删除完成。"+result);
-            if(lastSkipped.Count>0)ShowListDialog("手动删除结果",result,lastSkipped.Select(p=>"已跳过    "+p.Value+"    "+p.Key),false);
-            else ShowInfoDialog("手动删除完成",result);
+            await DeleteConfirmed(picked.Select(f=>new DeleteItem{Row=row,File=f}));
         }catch(Exception ex){ShowInfoDialog("手动删除未完成",ex.Message);}
-        finally{
-            if(cleaning){cleaning=false;B("Refresh").IsEnabled=true;Run();}
-        }
     }
 }
 }

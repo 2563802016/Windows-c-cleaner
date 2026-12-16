@@ -244,6 +244,49 @@ class QA {
    for(int wait=0;wait<100&&!list.Items.Cast<Entry>().Any(x=>x.Path.Equals(@"C:\Windows\System32\kernel32.dll",StringComparison.OrdinalIgnoreCase));wait++)
        await System.Threading.Tasks.Task.Delay(50);
    Check(list.Items.Cast<Entry>().Any(x=>x.Path.Equals(@"C:\Windows\System32\kernel32.dll",StringComparison.OrdinalIgnoreCase)&&!x.PathSelectable),"critical file visible and locked");
+   // Only pass exact paths inside the disposable fixture to the post-confirmation worker.
+   string deleteSample=Path.Combine(folder,@"payload\a\b\Cache\entry.bin");
+   var beforeCount=scan.Count;
+   var beforeBytes=scan.Dirs[folder];
+   var taskType=p.GetType().GetNestedType("DeleteItem",BindingFlags.NonPublic);
+   var batch=Array.CreateInstance(taskType,2);
+   int pos=0;
+   foreach(string path in new[]{deleteSample,locked}){
+       var file=scan.Files.Single(f=>f.Full==path);
+       var item=Activator.CreateInstance(taskType,true);
+       var row=scan.AppLocations.Single(e=>e.Evidence.Contains(file));
+       taskType.GetField("Row",flags).SetValue(item,row);
+       taskType.GetField("File",flags).SetValue(item,file);
+       batch.SetValue(item,pos++);
+   }
+   box.Text=folder+@"\";
+   for(int wait=0;wait<100&&!list.Items.Cast<Entry>().Any(e=>e.Path==deleteSample);wait++)await System.Threading.Tasks.Task.Delay(50);
+   Check(list.Items.Cast<Entry>().Any(e=>e.Path==deleteSample),"fixture visible before delete");
+   var job=(System.Threading.Tasks.Task)p.GetType().GetMethod("DeleteConfirmed",flags).Invoke(p,new object[]{batch});
+   Check(w.OwnedWindows.Count==1&&w.IsEnabled&&box.IsEnabled,"modeless cleanup progress");
+   await job;
+   Check(scan==p.GetType().GetField("scan",flags).GetValue(p)&&scan.Count==beforeCount-1&&scan.Dirs[folder]==beforeBytes-11,"same snapshot and incremental totals");
+   Check(!File.Exists(deleteSample)&&File.Exists(locked)&&File.Exists(Path.Combine(folder,alias+".exe")),"deleted only requested unlocked file");
+   Check(box.Text==folder+@"\"&&list.Items.Cast<Entry>().All(e=>e.Path!=deleteSample)&&list.Items.Cast<Entry>().Any(e=>e.Path==locked),"search preserved and results updated");
+   Check(!scan.MapChildren(Path.GetDirectoryName(deleteSample)).Any(e=>e.Path==deleteSample)&&!scan.AppLocations.Concat(scan.Optional).Concat(scan.Recommended).Any(e=>e.Evidence.Any(f=>f.Full==deleteSample)),"map and all cleanup filters updated");
+   var report=w.OwnedWindows.Cast<Window>().Single();
+   report.UpdateLayout();
+   var failures=(ListBox)Find(report,typeof(ListBox),o=>true);
+   Check(failures!=null&&failures.Items.Count==1&&failures.Items[0].ToString().Contains(locked),"one detailed blocker in final summary");
+   if(args.Length>0)SaveScreen(report,args[0]+".report.png");
+   report.Close();
+   stream.Dispose();
+   var retry=Array.CreateInstance(taskType,1);
+   retry.SetValue(batch.GetValue(1),0);
+   await (System.Threading.Tasks.Task)p.GetType().GetMethod("DeleteConfirmed",flags).Invoke(p,new object[]{retry});
+   Check(!File.Exists(locked)&&scan.Count==beforeCount-2&&scan.Dirs[folder]==beforeBytes-34,"unlocked file removed on retry without scan");
+   report=w.OwnedWindows.Cast<Window>().Single();
+   report.UpdateLayout();
+   Check(Find(report,typeof(ListBox),o=>true)==null,"no stale failures on retry");
+   report.Close();
+   box.Text=deleteSample;
+   await System.Threading.Tasks.Task.Delay(400);
+   Check(!list.Items.Cast<Entry>().Any(e=>e.Path==deleteSample),"new query excludes deleted file");
    }catch(Exception ex){Console.WriteLine("FAIL "+ex);Environment.ExitCode=1;}
    w.Close();
   };

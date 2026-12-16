@@ -58,6 +58,69 @@ public partial class Scanner {
             Optional.Add(manual);
         }
     }
+    // Update the live view only. Never renumber files or grant new delete permissions.
+    internal void ApplyRemoved(IEnumerable<IndexedFile> removed){
+        var changed=new HashSet<string>(CI);
+        foreach(var group in removed.Where(f=>!f.Removed).Distinct().GroupBy(f=>f.Parent,CI)){
+            int count=0;long bytes=0;
+            foreach(var file in group){
+                file.Removed=true;
+                count++;bytes+=file.Size;
+            }
+            Count-=count;
+            for(string p=group.Key;p!=null;p=ParentOf(p)){
+                changed.Add(p);
+                Index.Deduct(p,count,bytes);
+                if(Dirs.ContainsKey(p))Dirs[p]=Math.Max(0,Dirs[p]-bytes);
+                if(SystemDirs.ContainsKey(p))SystemDirs[p]=Dirs[p];
+            }
+        }
+        if(changed.Count==0)return;
+        Pages[3].RemoveAll(e=>e.FileId>=0&&Files[e.FileId].Removed);
+        foreach(var row in Pages[1].Concat(Pages[2]).Concat(Pages[4]).Concat(Review).Concat(WindowsAreas).Concat(Pages[0].Where(e=>e.IsProtected))){
+            if(row.Size<0||!changed.Contains(row.Path)||!Dirs.ContainsKey(row.Path))continue;
+            row.Size=Dirs[row.Path];
+            FolderStats stats;
+            if(row.WindowsItem&&Index.TryStats(row.Path,out stats)){
+                row.Type=stats.Files.ToString("N0")+" 个文件";
+                row.DirectoryDetail=stats.Detail;
+            }
+        }
+        foreach(var part in Pages[0].Where(e=>e.CanClean&&changed.Contains(e.Path))){
+            if(part.Rule.Files.RemoveAll(c=>c.Source.Removed)==0)continue;
+            part.Size=part.Rule.Files.Sum(c=>c.Bytes);
+            part.Chosen=false;
+        }
+        Pages[0].RemoveAll(EmptyPart);
+        foreach(var source in CacheAudit.Where(e=>changed.Contains(e.Path))){
+            if(source.Evidence.RemoveAll(f=>f.Removed)==0)continue;
+            source.Size=source.Evidence.Sum(f=>f.Size);
+            source.Parts.RemoveAll(EmptyPart);
+        }
+        foreach(var row in AppLocations.Concat(Optional).Concat(Recommended).Distinct().Where(e=>changed.Contains(e.Path))){
+            if(row.Parts.Any(p=>p.Rule.TempTree))row.MatchedBytes=Dirs[row.Path];
+            if(row.Evidence.RemoveAll(f=>f.Removed)==0)continue;
+            bool manual=row.ManualPath;
+            row.Parts.RemoveAll(EmptyPart);
+            row.Size=row.Evidence.Sum(f=>f.Size);
+            row.ManualCount=row.Evidence.Count;
+            if(manual){row.ManualBytes=row.Size;row.Sources[0].Chosen=false;}
+            if(row.ManualCount==0)manualFiles.Remove(row);
+            else manualFiles[row].RemoveWhere(f=>f.Removed);
+            row.SearchTerms=row.Sources[0].Keywords+" "+string.Join(" ",row.Evidence.Select(f=>f.Name))+(manual?" 待确认 需确认":"");
+        }
+        foreach(var list in new[]{CacheAudit,AppLocations,Recommended,Optional})
+            list.RemoveAll(e=>e.Evidence.Count==0);
+        foreach(var group in Groups.Where(e=>e.Group&&e.Sources.Any(s=>changed.Contains(s.Path)))){
+            group.Parts.RemoveAll(EmptyPart);
+            group.Sources.RemoveAll(e=>e.Evidence.Count==0);
+            if(group.Sources.Count>0)group.Path=group.Sources[0].Path;
+            group.Size=group.Sources.Sum(e=>e.Size);
+        }
+        Groups.RemoveAll(e=>!e.Group&&(e.AuditOnly||!Pages[0].Contains(e)));
+    }
+    static bool EmptyPart(Entry e){return e.CanClean&&e.Rule.Files.Count==0;}
+
     internal bool Permits(Entry row,IndexedFile file){
         HashSet<IndexedFile> files;
         return row!=null && row.CanManual && manualFiles.TryGetValue(row,out files) && files.Contains(file);

@@ -125,8 +125,15 @@ internal sealed class FileIndex {
         return result;
     }
     public IEnumerable<string> Directories(string folder){return Children(folder,0).Select(i=>dirs[i]);}
-    public IEnumerable<IndexedFile> FilesIn(string folder){return Children(folder,1).Select(i=>files[i]);}
-    public IEnumerable<IndexedFile> Below(string folder){return Children(folder,2).Select(i=>files[i]);}
+    public IEnumerable<IndexedFile> FilesIn(string folder){return Children(folder,1).Select(i=>files[i]).Where(f=>!f.Removed);}
+    public IEnumerable<IndexedFile> Below(string folder){return Children(folder,2).Select(i=>files[i]).Where(f=>!f.Removed);}
+    // Keep Rust IDs stable for the lifetime of the snapshot.
+    internal void Deduct(string path,int count,long bytes){
+        int id;
+        if(!ids.TryGetValue(path,out id))return;
+        Totals[id].Files=Math.Max(0,Totals[id].Files-count);
+        Totals[id].Bytes=Math.Max(0,Totals[id].Bytes-bytes);
+    }
     internal void Visit(Entry x){
         if(x.FileId>=0)Native.Visit(Handle,x.FileId);
         else if(x.Folder){int d;if(ids.TryGetValue(x.Path,out d))Native.Visit(Handle,files.Length+d);}
@@ -162,7 +169,8 @@ internal sealed class FileIndex {
                 string path=dirs[key-files.Length];
                 result.Files.Add(new IndexedFile(-1,Scanner.ParentOf(path),Path.GetFileName(path),0,0,0,FileAttributes.Directory,true,0));
             }else{
-                var f=files[key];result.Files.Add(f);result.Bytes+=f.Size;
+                var f=files[key];if(f.Removed)continue;
+                result.Files.Add(f);result.Bytes+=f.Size;
             }
         }
         return result;
