@@ -490,6 +490,276 @@
         </Setter.Value>
       </Setter>
     </Style>
+    <Style x:Key="ScopePillBtn" TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="Padding" Value="11,0"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="Foreground" Value="#3A3A3C"/>
+      <Setter Property="Background" Value="#FFFFFF"/>
+      <Setter Property="BorderBrush" Value="#E2E2E7"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#FAFAFC"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="#C7C7CC"/>
+                <Setter Property="Foreground" Value="#1D1D1F"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#EFEFF4"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="#AEAEB2"/>
+                <Setter TargetName="Bd" Property="Background" Value="#FAFAFC"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="#EBEBF0"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="PageInputBox" TargetType="TextBox">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="Foreground" Value="#1D1D1F"/>
+      <Setter Property="CaretBrush" Value="#059669"/>
+      <Setter Property="SelectionBrush" Value="#A7F3D0"/>
+      <Setter Property="Background" Value="#FFFFFF"/>
+      <Setter Property="BorderBrush" Value="#DFDFE4"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="4,0"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" SnapsToDevicePixels="True">
+              <ScrollViewer x:Name="PART_ContentHost" Margin="2,0" VerticalAlignment="Center" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#FAFAFC"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="#C7C7CC"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="#FFFFFF"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="#10B981"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Background" Value="#F5F5F7"/>
+                <Setter TargetName="Bd" Property="BorderBrush" Value="#E5E5EA"/>
+                <Setter Property="Foreground" Value="#AEAEB2"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="Padding" Value="10,6.5"/>
+      <Setter Property="Margin" Value="0,1"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Foreground" Value="#1D1D1F"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border Name="ItemBd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                <Path Name="CheckMark" Grid.Column="1" Margin="10,0,0,0" Visibility="Collapsed"
+                      Data="M 1.5,5.5 L 4.5,8.5 L 10.5,2" Stroke="#059669" StrokeThickness="1.7"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="ItemBd" Property="Background" Value="#F2F2F7"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="ItemBd" Property="Background" Value="#E8F8F0"/>
+                <Setter Property="Foreground" Value="#047857"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter TargetName="CheckMark" Property="Visibility" Value="Visible"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="Height" Value="28"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="Foreground" Value="#1D1D1F"/>
+      <Setter Property="Background" Value="#FFFFFF"/>
+      <Setter Property="BorderBrush" Value="#DFDFE4"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+      <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid SnapsToDevicePixels="True">
+              <ToggleButton Name="ToggleButton" Focusable="False" Cursor="Hand" ClickMode="Press"
+                            IsChecked="{Binding Path=IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border Name="Bd" Background="#FFFFFF" BorderBrush="#DFDFE4" BorderThickness="1" CornerRadius="7" Padding="11,0,9,0" MinHeight="28">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Path Name="Arrow" Grid.Column="1" Margin="8,0,0,0" Width="9" Height="6" Stretch="None" VerticalAlignment="Center"
+                              Data="M 1,1.5 L 4.5,5 L 8,1.5" Stroke="#6E6E73" StrokeThickness="1.5"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                      </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Bd" Property="Background" Value="#FAFAFC"/>
+                        <Setter TargetName="Bd" Property="BorderBrush" Value="#C7C7CC"/>
+                        <Setter TargetName="Arrow" Property="Stroke" Value="#1D1D1F"/>
+                      </Trigger>
+                      <Trigger Property="IsChecked" Value="True">
+                        <Setter TargetName="Bd" Property="Background" Value="#FFFFFF"/>
+                        <Setter TargetName="Bd" Property="BorderBrush" Value="#10B981"/>
+                        <Setter TargetName="Arrow" Property="Stroke" Value="#059669"/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter Name="ContentSite" IsHitTestVisible="False"
+                                Content="{TemplateBinding SelectionBoxItem}"
+                                ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                Margin="11,0,26,0" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+              <Popup Name="Popup" Placement="Bottom" VerticalOffset="-2" HorizontalOffset="-8"
+                     IsOpen="{TemplateBinding IsDropDownOpen}"
+                     AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                <Grid Name="DropDown" SnapsToDevicePixels="True"
+                      MinWidth="{TemplateBinding ActualWidth}"
+                      MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                  <Border Name="DropDownBorder" Background="#FFFFFF" BorderBrush="#E5E5EA" BorderThickness="1" CornerRadius="9" Padding="4" Margin="8,6,8,12" MinWidth="150">
+                    <Border.Effect>
+                      <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.12" Color="#000000"/>
+                    </Border.Effect>
+                    <ScrollViewer SnapsToDevicePixels="True">
+                      <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained"/>
+                    </ScrollViewer>
+                  </Border>
+                </Grid>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="#AEAEB2"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ProgressBar">
+      <Setter Property="Height" Value="6"/>
+      <Setter Property="Background" Value="#E6F6EE"/>
+      <Setter Property="Foreground" Value="#059669"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ProgressBar">
+            <Grid x:Name="TemplateRoot" SnapsToDevicePixels="True">
+              <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3.5"/>
+              <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="3.5">
+                <Border.Background>
+                  <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Color="#10B981" Offset="0"/>
+                    <GradientStop Color="#059669" Offset="1"/>
+                  </LinearGradientBrush>
+                </Border.Background>
+              </Border>
+              <Grid x:Name="IndetWrap" Visibility="Collapsed" ClipToBounds="True">
+                <Border Width="110" HorizontalAlignment="Left" CornerRadius="3.5" Margin="-110,0,0,0">
+                  <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                      <GradientStop Color="#34D399" Offset="0"/>
+                      <GradientStop Color="#059669" Offset="0.5"/>
+                      <GradientStop Color="#10B981" Offset="1"/>
+                    </LinearGradientBrush>
+                  </Border.Background>
+                  <Border.RenderTransform>
+                    <TranslateTransform x:Name="GlowTranslate" X="0"/>
+                  </Border.RenderTransform>
+                </Border>
+              </Grid>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsIndeterminate" Value="True">
+                <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed"/>
+                <Setter TargetName="IndetWrap" Property="Visibility" Value="Visible"/>
+                <Trigger.EnterActions>
+                  <BeginStoryboard x:Name="IndetAnim">
+                    <Storyboard RepeatBehavior="Forever">
+                      <DoubleAnimation Storyboard.TargetName="GlowTranslate" Storyboard.TargetProperty="X"
+                                       From="0" To="660" Duration="0:0:1.45"/>
+                    </Storyboard>
+                  </BeginStoryboard>
+                </Trigger.EnterActions>
+                <Trigger.ExitActions>
+                  <StopStoryboard BeginStoryboardName="IndetAnim"/>
+                </Trigger.ExitActions>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ToolTip">
+      <Setter Property="Background" Value="#FFFFFF"/>
+      <Setter Property="Foreground" Value="#1D1D1F"/>
+      <Setter Property="BorderBrush" Value="#E5E5EA"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Padding" Value="10,6"/>
+      <Setter Property="HasDropShadow" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToolTip">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}" Margin="6,4,8,10" MaxWidth="520">
+              <Border.Effect>
+                <DropShadowEffect BlurRadius="12" ShadowDepth="2" Direction="270" Opacity="0.10" Color="#000000"/>
+              </Border.Effect>
+              <TextBlock Text="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Content}" TextWrapping="Wrap" LineHeight="17" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
 
   <!-- Outer Root Container -->
@@ -590,8 +860,8 @@
         <DockPanel VerticalAlignment="Center">
           <!-- Right Toolbar Controls -->
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-            <Border Name="SearchBoxWrap" Width="184" VerticalAlignment="Center" Padding="10,5" CornerRadius="14" Background="#EFEFF4" Margin="0,0,10,0">
-              <DockPanel>
+            <Border Name="SearchBoxWrap" Width="184" Height="30" VerticalAlignment="Center" Padding="11,0" CornerRadius="15" Background="#EFEFF4" Margin="0,0,10,0">
+              <DockPanel VerticalAlignment="Center">
                 <Path Name="SearchIcon" Width="12" Height="12" Stretch="Uniform" Stroke="#8E8E93" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" Margin="0,0,7,0"/>
                 <Button DockPanel.Dock="Right" Name="ClearSearch" Content="×" Padding="3,0" FontSize="13" Background="Transparent" BorderThickness="0" Foreground="#8E8E93" Visibility="Collapsed" ToolTip="清空"/>
                 <Grid>
@@ -601,14 +871,14 @@
               </DockPanel>
             </Border>
 
-            <Button Name="ExportBtn" Margin="0,0,8,0" Padding="10,5.5" ToolTip="导出当前清单为 CSV">
+            <Button Name="ExportBtn" Height="30" Margin="0,0,8,0" Padding="11,0" ToolTip="导出当前清单为 CSV">
               <StackPanel Orientation="Horizontal">
                 <Path Name="ExportIcon" Width="12" Height="12" Stretch="Uniform" Stroke="#1D1D1F" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Margin="0,0,5,0" VerticalAlignment="Center"/>
                 <TextBlock Text="导出" FontSize="12" VerticalAlignment="Center"/>
               </StackPanel>
             </Button>
 
-            <Button Name="Refresh" Style="{StaticResource PrimaryBtn}" Padding="14,5.5">
+            <Button Name="Refresh" Height="30" Style="{StaticResource PrimaryBtn}" Padding="14,0">
               <StackPanel Orientation="Horizontal">
                 <Path Name="RefreshIcon" Width="12" Height="12" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Margin="0,0,6,0" VerticalAlignment="Center"/>
                 <TextBlock Name="RefreshLabel" Text="重新扫描" FontSize="12.5" VerticalAlignment="Center"/>
@@ -618,7 +888,7 @@
 
           <!-- Left & Center Toolbar -->
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Button Name="Up" Padding="9,5" Margin="0,0,10,0" Visibility="Collapsed">
+            <Button Name="Up" Height="30" Padding="10,0" Margin="0,0,10,0" Visibility="Collapsed">
               <StackPanel Orientation="Horizontal">
                 <Path Name="UpIcon" Width="11" Height="11" Stretch="Uniform" Stroke="#1D1D1F" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="0,0,4,0" VerticalAlignment="Center"/>
                 <TextBlock Text="上一级" FontSize="12" VerticalAlignment="Center"/>
@@ -716,32 +986,32 @@
           <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Name="ScopeBar" Background="#F3F7F6" CornerRadius="10" Margin="20,12,20,10" Padding="12,9" Visibility="Collapsed">
+        <Border Grid.Row="0" Name="ScopeBar" Background="#F5F5F7" CornerRadius="12" Margin="20,10,20,8" Padding="18,12" Visibility="Collapsed">
           <DockPanel>
-            <Button DockPanel.Dock="Right" Name="Missing" Content="未读明细" Style="{StaticResource MiniBtn}"/>
-            <Button DockPanel.Dock="Right" Name="MapDepth" Content="双层地图" Style="{StaticResource MiniBtn}" Margin="0,0,6,0"/>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Name="ScopeTitle" FontSize="13" FontWeight="SemiBold" Foreground="#145447" TextTrimming="CharacterEllipsis"/>
-              <TextBlock Name="ScopeNote" Margin="0,3,0,0" FontSize="11.5" Foreground="#536763" TextTrimming="CharacterEllipsis"/>
+            <Button DockPanel.Dock="Right" Name="Missing" Content="未读明细" Style="{StaticResource ScopePillBtn}"/>
+            <Button DockPanel.Dock="Right" Name="MapDepth" Content="双层地图" Style="{StaticResource ScopePillBtn}" Margin="0,0,8,0"/>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+              <TextBlock Name="ScopeTitle" FontSize="13.5" FontWeight="SemiBold" Foreground="#1D1D1F" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Name="ScopeNote" Margin="0,3,0,0" FontSize="11.5" Foreground="#6E6E73" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
           </DockPanel>
         </Border>
         <!-- Clean Apple Map Tools Bar -->
-        <DockPanel Name="MapTools" Grid.Row="1" Margin="20,2,20,8" Visibility="Collapsed">
+        <DockPanel Name="MapTools" Grid.Row="1" Margin="20,2,20,10" Visibility="Collapsed">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-            <Button Name="Prev" Content="上一页" Style="{StaticResource MiniBtn}"/>
-            <TextBox Name="PageInput" Width="45" VerticalContentAlignment="Center" TextAlignment="Center" BorderBrush="#D8DEDD" Margin="6,0,0,0" ToolTip="输入页码后按 Enter 跳转"/>
-            <TextBlock Name="PageNo" Margin="4,0,6,0" VerticalAlignment="Center" FontSize="12" Foreground="#6E6E73"/>
-            <Button Name="Next" Content="下一页" Style="{StaticResource MiniBtn}"/>
+            <Button Name="Prev" Content="上一页" Style="{StaticResource MiniBtn}" Height="28" Padding="11,0"/>
+            <TextBox Name="PageInput" Width="48" Style="{StaticResource PageInputBox}" Margin="6,0,2,0" ToolTip="输入页码后按 Enter 跳转"/>
+            <TextBlock Name="PageNo" Margin="4,0,8,0" VerticalAlignment="Center" FontSize="12" Foreground="#6E6E73"/>
+            <Button Name="Next" Content="下一页" Style="{StaticResource MiniBtn}" Height="28" Padding="11,0"/>
           </StackPanel>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Border Name="MapLevel" Background="#EFEFF4" CornerRadius="8" Padding="2.5" Margin="0,0,10,0">
+            <Border Name="MapLevel" Background="#EFEFF4" CornerRadius="8" Padding="2.5" Height="28" Margin="0,0,10,0">
               <StackPanel Orientation="Horizontal">
-                <Button Name="Level" Content="本层" Style="{StaticResource SegBtn}"/>
-                <Button Name="Recursive" Content="全部文件" Style="{StaticResource SegBtn}"/>
+                <Button Name="Level" Content="本层" Style="{StaticResource SegBtn}" Height="23" Padding="11,0"/>
+                <Button Name="Recursive" Content="全部文件" Style="{StaticResource SegBtn}" Height="23" Padding="11,0"/>
               </StackPanel>
             </Border>
-            <ComboBox Name="FileKind" Width="115" Margin="0,0,8,0" VerticalContentAlignment="Center" SelectedIndex="0">
+            <ComboBox Name="FileKind" Width="124" Margin="0,0,8,0" VerticalContentAlignment="Center" SelectedIndex="0">
               <ComboBoxItem Content="全部文件" Tag=""/>
               <ComboBoxItem Content="可清理缓存" Tag="eligible"/>
               <ComboBoxItem Content="图片" Tag="type:image"/>
@@ -754,8 +1024,8 @@
               <ComboBoxItem Content="超过 100 MB" Tag="size:>100mb"/>
               <ComboBoxItem Content="最近 7 天" Tag="dm:7d"/>
             </ComboBox>
-            <Button Name="MapOrder" Content="相关性" Style="{StaticResource MiniBtn}" Margin="0,0,6,0" ToolTip="切换相关性、大小降序和大小升序"/>
-            <Button Name="Similar" Content="含相似" Style="{StaticResource MiniBtn}" Margin="0,0,6,0" ToolTip="默认没有直接命中时显示相似结果，点击可同时显示"/>
+            <Button Name="MapOrder" Content="相关性" Style="{StaticResource MiniBtn}" Height="28" Padding="11,0" Margin="0,0,6,0" ToolTip="切换相关性、大小降序和大小升序"/>
+            <Button Name="Similar" Content="含相似" Style="{StaticResource MiniBtn}" Height="28" Padding="11,0" Margin="0,0,6,0" ToolTip="默认没有直接命中时显示相似结果，点击可同时显示"/>
 
           </StackPanel>
         </DockPanel>
@@ -936,7 +1206,7 @@
             <Path Name="EmptyIcon" Width="21" Height="21" Stretch="Uniform" Stroke="#059669" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" HorizontalAlignment="Center"/>
           </Border>
           <TextBlock Name="EmptyTitle" FontSize="16" FontWeight="SemiBold" Foreground="#1D1D1F" TextAlignment="Center"/>
-          <ProgressBar Name="Busy" Height="4" BorderThickness="0" Margin="0,14" Width="320" IsIndeterminate="True" Background="#E5E5EA" Foreground="#059669"/>
+          <ProgressBar Name="Busy" Height="6" BorderThickness="0" Margin="0,14" Width="320" IsIndeterminate="True" Background="#E6F6EE" Foreground="#059669"/>
           <TextBlock Name="EmptyHint" Foreground="#86868B" FontSize="12" TextTrimming="CharacterEllipsis" TextAlignment="Center"/>
         </StackPanel>
       </Grid>
@@ -955,14 +1225,14 @@
               <ColumnDefinition Width="Auto"/>
               <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <Button Grid.Column="0" Name="SelectAuto" Content="仅选推荐" Style="{StaticResource SoftGreenBtn}" Padding="13,5.5" FontSize="12.5" Margin="0,0,8,0"/>
-            <Button Grid.Column="1" Name="SelectNone" Content="取消全选" Style="{StaticResource SoftSlateBtn}" Padding="13,5.5" FontSize="12.5" Margin="0,0,14,0"/>
+            <Button Grid.Column="0" Name="SelectAuto" Height="30" Content="仅选推荐" Style="{StaticResource SoftGreenBtn}" Padding="13,0" FontSize="12.5" Margin="0,0,8,0"/>
+            <Button Grid.Column="1" Name="SelectNone" Height="30" Content="取消全选" Style="{StaticResource SoftSlateBtn}" Padding="13,0" FontSize="12.5" Margin="0,0,14,0"/>
             <TextBlock Grid.Column="2" Name="Hint" Foreground="#86868B" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
           </Grid>
 
           <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
             <TextBlock Name="Selection" Margin="0,0,14,0" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12.5" Foreground="#1D1D1F"/>
-            <Button Name="Clean" Style="{StaticResource PrimaryBtn}" Content="清理所选" IsEnabled="False"/>
+            <Button Name="Clean" Height="30" Style="{StaticResource PrimaryBtn}" Padding="16,0" Content="清理所选" IsEnabled="False"/>
           </StackPanel>
         </Grid>
       </Border>

@@ -929,7 +929,7 @@ public partial class MainWindowController {
 
         var header = new Border {
             Background = Color("#F5F5F7"),
-            CornerRadius = new CornerRadius(9),
+            CornerRadius = new CornerRadius(10),
             Padding = new Thickness(14, 11, 14, 11),
             Margin = new Thickness(0, 0, 0, 12)
         };
@@ -945,7 +945,8 @@ public partial class MainWindowController {
             Content = confirm ? "取消" : "完成",
             IsCancel = true,
             IsDefault = !confirm,
-            Padding = new Thickness(18, 6.5, 18, 6.5)
+            Height = 32,
+            Padding = new Thickness(18, 0, 18, 0)
         };
         if (!confirm) cancelBtn.Style = (Style)Window.Resources["PrimaryBtn"];
         cancelBtn.Click += (s, e) => d.DialogResult = false;
@@ -956,7 +957,8 @@ public partial class MainWindowController {
             var okBtn = new Button {
                 Content = confirmLabel,
                 Style = (Style)Window.Resources[isGreenNext ? "PrimaryBtn" : "DangerBtn"],
-                Padding = new Thickness(18, 6.5, 18, 6.5),
+                Height = 32,
+                Padding = new Thickness(18, 0, 18, 0),
                 Margin = new Thickness(10, 0, 0, 0),
                 IsDefault = true
             };
@@ -968,8 +970,8 @@ public partial class MainWindowController {
             Background = Color("#FFFFFF"),
             BorderBrush = Color("#E5E5EA"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(9),
-            Padding = new Thickness(2)
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(3)
         };
         var lb = new ListBox {
             ItemsSource = lines.ToList(),
@@ -997,7 +999,8 @@ public partial class MainWindowController {
             Content = "好",
             Style = (Style)Window.Resources["PrimaryBtn"],
             HorizontalAlignment = HorizontalAlignment.Right,
-            Padding = new Thickness(22, 6.5, 22, 6.5),
+            Height = 32,
+            Padding = new Thickness(22, 0, 22, 0),
             IsDefault = true,
             IsCancel = true
         };
@@ -1007,8 +1010,52 @@ public partial class MainWindowController {
         d.ShowDialog();
     }
 
+    sealed class FailureRow {
+        public string Reason { get; set; }
+        public string Path { get; set; }
+    }
+
+    static DataTemplate BuildFailureRowTemplate() {
+        var rowGrid = new FrameworkElementFactory(typeof(Grid));
+        rowGrid.SetValue(FrameworkElement.MarginProperty, new Thickness(6, 5, 6, 5));
+        var c0 = new FrameworkElementFactory(typeof(ColumnDefinition)); c0.SetValue(ColumnDefinition.WidthProperty, GridLength.Auto);
+        var c1 = new FrameworkElementFactory(typeof(ColumnDefinition)); c1.SetValue(ColumnDefinition.WidthProperty, new GridLength(1, GridUnitType.Star));
+        rowGrid.AppendChild(c0); rowGrid.AppendChild(c1);
+
+        var pill = new FrameworkElementFactory(typeof(Border));
+        pill.SetValue(Grid.ColumnProperty, 0);
+        pill.SetValue(Border.BackgroundProperty, Color("#FFF6E5"));
+        pill.SetValue(Border.BorderBrushProperty, Color("#F4D9AE"));
+        pill.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+        pill.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
+        pill.SetValue(Border.PaddingProperty, new Thickness(7, 2, 7, 2));
+        pill.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 10, 0));
+        pill.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Top);
+        var reasonTxt = new FrameworkElementFactory(typeof(TextBlock));
+        reasonTxt.SetValue(TextBlock.FontSizeProperty, 11.0);
+        reasonTxt.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+        reasonTxt.SetValue(TextBlock.ForegroundProperty, Color("#B45309"));
+        reasonTxt.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Reason"));
+        pill.AppendChild(reasonTxt);
+        rowGrid.AppendChild(pill);
+
+        var pathTxt = new FrameworkElementFactory(typeof(TextBlock));
+        pathTxt.SetValue(Grid.ColumnProperty, 1);
+        pathTxt.SetValue(TextBlock.FontSizeProperty, 12.0);
+        pathTxt.SetValue(TextBlock.ForegroundProperty, Color("#1D1D1F"));
+        pathTxt.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+        pathTxt.SetValue(TextBlock.LineHeightProperty, 17.0);
+        pathTxt.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        pathTxt.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Path"));
+        pathTxt.SetBinding(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding("Path"));
+        rowGrid.AppendChild(pathTxt);
+
+        return new DataTemplate { VisualTree = rowGrid };
+    }
+
     void ShowReportDialog(Window d,CleanResult res,List<string> related) {
         d.Title="清理完成";
+        d.Width = 560;
         var root = new StackPanel { Margin = new Thickness(22, 18, 22, 20) };
 
         var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 16) };
@@ -1046,34 +1093,51 @@ public partial class MainWindowController {
         if(lastFailures.Count>0){
             root.Children.Add(new TextBlock{
                 Text=string.Join("    ·    ",lastFailures.Values.GroupBy(reason=>reason).Select(g=>g.Key+" "+g.Count()+" 个")),
-                TextWrapping=TextWrapping.Wrap,Foreground=Color("#B45309"),Margin=new Thickness(0,0,0,10)
+                TextWrapping=TextWrapping.Wrap,FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=Color("#B45309"),Margin=new Thickness(0,0,0,8)
             });
+            var detailsWrap = new Border {
+                Background = Color("#F5F5F7"),
+                BorderBrush = Color("#E5E5EA"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(4),
+                Margin = new Thickness(0, 0, 0, 16)
+            };
             var details=new ListBox{
-                MaxHeight=155,BorderThickness=new Thickness(0),Background=Color("#F5F5F7"),
-                FontSize=12,Margin=new Thickness(0,0,0,14),
-                ItemsSource=lastFailures.Select(p=>p.Value+"    "+p.Key).ToList()
+                MaxHeight=165,BorderThickness=new Thickness(0),Background=Brushes.Transparent,
+                ItemContainerStyle=(Style)Window.Resources["ReadOnlySheetItem"],
+                ItemTemplate=BuildFailureRowTemplate(),
+                HorizontalContentAlignment=HorizontalAlignment.Stretch,
+                FocusVisualStyle=null,
+                ItemsSource=lastFailures.Select(p=>new FailureRow{Reason=p.Value,Path=p.Key}).ToList()
             };
             ScrollViewer.SetHorizontalScrollBarVisibility(details,ScrollBarVisibility.Disabled);
-            var text=new FrameworkElementFactory(typeof(TextBlock));
-            text.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding());
-            text.SetValue(TextBlock.TextWrappingProperty,TextWrapping.Wrap);
-            text.SetValue(TextBlock.MarginProperty,new Thickness(5,3,5,3));
-            details.ItemTemplate=new DataTemplate{VisualTree=text};
-            root.Children.Add(details);
+            ScrollViewer.SetVerticalScrollBarVisibility(details,ScrollBarVisibility.Auto);
+            detailsWrap.Child = details;
+            root.Children.Add(detailsWrap);
         }
-        var foot=new DockPanel();
+        var foot=new DockPanel{LastChildFill=false};
         if(related.Count>0){
-            var inspect=new Button{Content="同目录其他清理项 ("+related.Count.ToString("N0")+")",HorizontalAlignment=HorizontalAlignment.Left};
+            var inspect=new Button{
+                Content="同目录其他清理项 ("+related.Count.ToString("N0")+")",
+                Style=(Style)Window.Resources["SoftSlateBtn"],
+                Height=32, Padding=new Thickness(14,0,14,0),
+                VerticalAlignment=VerticalAlignment.Center
+            };
+            DockPanel.SetDock(inspect, Dock.Left);
             inspect.Click+=(s,e)=>ShowListDialog("关联文件","仅列出同目录中已索引、未选入本轮的清理项。这些文件已保留。",related,false);
             foot.Children.Add(inspect);
         }
         var ok = new Button {
             Content = "完成",
             Style = (Style)Window.Resources["PrimaryBtn"],
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Padding = new Thickness(24, 6.5, 24, 6.5),
-            IsDefault = true
+            Height = 32,
+            Padding = new Thickness(24, 0, 24, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsDefault = true,
+            IsCancel = true
         };
+        DockPanel.SetDock(ok, Dock.Right);
         ok.Click += (s, e) => d.Close();
         foot.Children.Add(ok);
         root.Children.Add(foot);

@@ -94,7 +94,10 @@ public partial class MainWindowController {
         B("Missing").Content="未读 "+scan.Skipped+" · 链接/离线 "+scan.Links;
         Show("MapOrder",deep);Show("Similar",q.Length>0);
         B("MapOrder").Content=q.Length==0?(mapSort==2?"大小 ↑":"大小 ↓"):new[]{"相关性","大小 ↓","大小 ↑"}[mapSort];
-        B("Similar").Content=showSimilar?"相似 ✓":"含相似";
+        var sim=B("Similar");
+        sim.Content=showSimilar?"相似 ✓":"含相似";
+        var simStyle=sim.TryFindResource(showSimilar?"SoftGreenBtn":"MiniBtn") as Style;
+        if(simStyle!=null)sim.Style=simStyle;
         Show("Prev",deep);Show("Next",deep);Show("PageNo",deep);Show("PageInput",deep);
         B("Prev").IsEnabled=B("Next").IsEnabled=false;
         T("Heading").Text=all?"C 盘文件":"空间地图";T("Heading").ToolTip=folder;
@@ -225,10 +228,10 @@ public partial class MainWindowController {
         DockPanel.SetDock(note,Dock.Top);panel.Children.Add(note);
         var foot=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,14,0,0)};
         DockPanel.SetDock(foot,Dock.Bottom);panel.Children.Add(foot);
-        var cancel=new Button{Content="取消",IsCancel=true,IsDefault=true,Padding=new Thickness(18,6.5,18,6.5)};
-        var next=new Button{Content="核对文件",IsEnabled=false,Style=(Style)Window.Resources["PrimaryBtn"],Padding=new Thickness(18,6.5,18,6.5),Margin=new Thickness(10,0,0,0)};
+        var cancel=new Button{Content="取消",IsCancel=true,IsDefault=true,Height=32,Padding=new Thickness(18,0,18,0)};
+        var next=new Button{Content="核对文件",IsEnabled=false,Style=(Style)Window.Resources["PrimaryBtn"],Height=32,Padding=new Thickness(18,0,18,0),Margin=new Thickness(10,0,0,0)};
         foot.Children.Add(cancel);foot.Children.Add(next);
-        var box=new Border{Background=Color("#FFFFFF"),BorderBrush=Color("#E5E5EA"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(9),Padding=new Thickness(4)};
+        var box=new Border{Background=Color("#FFFFFF"),BorderBrush=Color("#E5E5EA"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Padding=new Thickness(4)};
         var options=new StackPanel();
         box.Child=new ScrollViewer{Content=options,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         panel.Children.Add(box);

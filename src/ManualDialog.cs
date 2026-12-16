@@ -29,12 +29,12 @@ public partial class MainWindowController {
 
         var tools=new DockPanel{Margin=new Thickness(0,12,0,12)};
         header.Children.Add(tools);
-        var clear=new Button{Content="清空选择",Style=(Style)Window.Resources["MiniBtn"],Padding=new Thickness(12,5.5,12,5.5),Margin=new Thickness(8,0,0,0)};
-        var all=new Button{Content="全选当前结果",Style=(Style)Window.Resources["SoftGreenBtn"],Padding=new Thickness(12,5.5,12,5.5),Margin=new Thickness(10,0,0,0)};
+        var clear=new Button{Content="清空选择",Style=(Style)Window.Resources["MiniBtn"],Height=28,Padding=new Thickness(12,0,12,0),Margin=new Thickness(8,0,0,0)};
+        var all=new Button{Content="全选当前结果",Style=(Style)Window.Resources["SoftGreenBtn"],Height=28,Padding=new Thickness(12,0,12,0),Margin=new Thickness(10,0,0,0)};
         DockPanel.SetDock(clear,Dock.Right);tools.Children.Add(clear);
         DockPanel.SetDock(all,Dock.Right);tools.Children.Add(all);
 
-        var searchWrap=new Border{Background=Color("#EFEFF4"),CornerRadius=new CornerRadius(14),Padding=new Thickness(11,5,11,5),VerticalAlignment=VerticalAlignment.Center};
+        var searchWrap=new Border{Background=Color("#EFEFF4"),CornerRadius=new CornerRadius(14),Height=28,Padding=new Thickness(11,0,11,0),VerticalAlignment=VerticalAlignment.Center};
         var searchDock=new DockPanel();
         var sIcon=new WpfPath{Width=12,Height=12,Stretch=Stretch.Uniform,Data=Icons.Search,Stroke=Color("#8E8E93"),StrokeThickness=1.8,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
         DockPanel.SetDock(sIcon,Dock.Left);
@@ -53,14 +53,14 @@ public partial class MainWindowController {
 
         var footer=new DockPanel{Margin=new Thickness(0,14,0,0)};
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
-        var next=new Button{Content="核对删除清单",IsEnabled=false,Style=(Style)Window.Resources["DangerBtn"],Padding=new Thickness(18,6.5,18,6.5),Margin=new Thickness(10,0,0,0)};
+        var next=new Button{Content="核对删除清单",IsEnabled=false,Style=(Style)Window.Resources["DangerBtn"],Height=32,Padding=new Thickness(18,0,18,0),Margin=new Thickness(10,0,0,0)};
         DockPanel.SetDock(next,Dock.Right);footer.Children.Add(next);
-        var cancel=new Button{Content="取消",IsCancel=true,Padding=new Thickness(18,6.5,18,6.5)};
+        var cancel=new Button{Content="取消",IsCancel=true,Height=32,Padding=new Thickness(18,0,18,0)};
         DockPanel.SetDock(cancel,Dock.Right);footer.Children.Add(cancel);
         var summary=new TextBlock{VerticalAlignment=VerticalAlignment.Center,Foreground=Color("#6E6E73"),FontSize=12.5};
         footer.Children.Add(summary);
 
-        var listBoxWrap=new Border{Background=Color("#FFFFFF"),BorderBrush=Color("#E5E5EA"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(9),Padding=new Thickness(2)};
+        var listBoxWrap=new Border{Background=Color("#FFFFFF"),BorderBrush=Color("#E5E5EA"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Padding=new Thickness(3)};
         var list=new ListBox{
             ItemsSource=files,SelectionMode=SelectionMode.Multiple,HorizontalContentAlignment=HorizontalAlignment.Stretch,
             ItemTemplate=(DataTemplate)Window.Resources["ManualFileTemplate"],

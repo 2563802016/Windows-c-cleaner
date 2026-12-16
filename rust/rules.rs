@@ -194,6 +194,41 @@ fn verified_caches(idx: &Index) -> HashSet<usize> {
     }
     verified
 }
+// Scope these exceptions to the current user's actual app data roots.
+fn app_cache_payload(dir: &str, local: bool, name: &str) -> bool {
+    if local {
+        // Keep extracted Yarn dependencies intact, including their metadata.
+        if dir.starts_with("yarn\\") {
+            return name.eq_ignore_ascii_case(".yarn-tarball.tgz")
+                && re!(r"^yarn\\cache\\v6\\npm-[^\\]+\\node_modules\\(?:@[^\\]+\\)?[^\\]+$")
+                    .is_match(dir);
+        }
+        if dir.starts_with("npm-cache\\") {
+            return re!(r"^npm-cache\\_cacache\\content-v2\\sha512\\[a-f0-9]{2}\\[a-f0-9]{2}$")
+                .is_match(dir)
+                && re!(r"^[a-f0-9]{124}$").is_match(name);
+        }
+        if dir.starts_with("pip\\") {
+            return re!(r"^pip\\cache\\http(?:-v2)?(?:\\[a-f0-9]){5}$").is_match(dir)
+                && re!(r"^[a-f0-9]{56}(?:\.body)?$").is_match(name);
+        }
+    } else if dir == r"code\cachedextensionvsixs" {
+        return re!(
+            r"^[a-z0-9-]+\.[a-z0-9-]+-\d+\.\d+\.\d+(?:-win32-(?:x64|arm64|ia32))?(?:\.vsix)?$"
+        )
+        .is_match(name);
+    }
+    if !data_name(name) && !name.eq_ignore_ascii_case("the-real-index") {
+        return false;
+    }
+    let path = dir.strip_suffix("\\index-dir").unwrap_or(dir);
+    if local {
+        re!(r"^(?:steam\\htmlcache|epicgameslauncher\\saved\\webcache(?:_\d+)?|battle\.net\\browsercaches\\(?:common|\d+))\\(?:default\\)?(?:cache(?:\\cache_data)?|code cache\\(?:js|wasm)|(?:gpu|shader|grshader|graphitedawn|dawn)cache)$").is_match(path)
+    } else {
+        re!(r"^code\\(?:cache(?:\\cache_data)?|code cache\\(?:js|wasm)|gpucache|cacheddata\\[a-f0-9]{40}\\chrome\\(?:js|wasm))$").is_match(path)
+    }
+}
+
 fn cache_rule(
     idx: &Index,
     root: usize,
@@ -821,6 +856,9 @@ fn detect(idx: &Index) -> (Vec<Group>, Vec<u8>) {
         };
         let inherited = bucket[d.parent];
         let mut k = kind(d.leaf());
+        if d.lower.strip_prefix(&roots.roam) == Some(r"\code\cachedextensionvsixs") {
+            k = Some(CACHE);
+        }
         if matches!(
             d.lower.rsplit('\\').next(),
             Some("entries" | "content-v2" | "http-v2")
@@ -1041,6 +1079,20 @@ fn detect(idx: &Index) -> (Vec<Group>, Vec<u8>) {
                 continue;
             }
             allowed[i] = MANUAL;
+            if group.kind == CACHE
+                && f.modified <= now
+                && f.flags & 2 == 0
+                && data.is_some_and(|home| {
+                    app_cache_payload(
+                        d.lower[home.len()..].trim_start_matches('\\'),
+                        home == &roots.local,
+                        &f.name,
+                    )
+                })
+            {
+                allowed[i] = AUTO;
+                continue;
+            }
             if private || f.modified > now || f.bytes == 0 {
                 continue;
             }
@@ -1374,6 +1426,52 @@ mod tests {
         assert_eq!(levels[10], 0);
         idx.dirs[idx.files[2].dir].system = true;
         assert!(classify(&idx).1[..6].iter().all(|&n| n == 0));
+    }
+    #[test]
+    fn recommended_app_caches_are_scoped() {
+        let hash = "a".repeat(124);
+        let idx = fixture(&[
+            (
+                r"Yarn\Cache\v6\npm-lib-1-integrity\node_modules\lib",
+                &[".yarn-tarball.tgz", "package.json"],
+            ),
+            (r"npm-cache\_cacache\content-v2\sha512\db\01", &[&hash]),
+            (r"pip\Cache\http-v2\a\b\c\d\e", &[&"b".repeat(56)]),
+            (
+                r"Steam\htmlcache\Default\Cache\Cache_Data",
+                &["data_0", "Cookies"],
+            ),
+            (
+                r"EpicGamesLauncher\Saved\webcache_4430\Default\Code Cache\js",
+                &["0123456789abcdef_0"],
+            ),
+            (r"Battle.net\BrowserCaches\common\GPUCache", &["data_1"]),
+            (
+                r"Other\Steam\htmlcache\Default\Cache\Cache_Data",
+                &["data_0"],
+            ),
+        ]);
+        let (_, levels) = classify(&idx);
+        assert_eq!(
+            levels.iter().map(|&v| v == AUTO).collect::<Vec<_>>(),
+            [true, false, true, true, true, false, true, true, false]
+        );
+        let idx = fixture_at(
+            "APPDATA",
+            &[
+                (
+                    r"Code\CachedExtensionVSIXs",
+                    &["sample.plugin-1.0.0", "settings.json"],
+                ),
+                (r"Code\Cache\Cache_Data", &["data_0"]),
+                (r"Steam\htmlcache\Default\Cache\Cache_Data", &["data_0"]),
+            ],
+        );
+        let (_, levels) = classify(&idx);
+        assert_eq!(
+            levels.iter().map(|&v| v == AUTO).collect::<Vec<_>>(),
+            [true, false, true, false]
+        );
     }
     #[test]
     fn verified_cache_uses_layout_and_evidence() {

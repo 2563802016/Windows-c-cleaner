@@ -10,8 +10,8 @@ namespace CleanC {
 public partial class MainWindowController {
     bool nested=true;
     readonly Dictionary<string,List<Entry>> mapLevels=new Dictionary<string,List<Entry>>(StringComparer.OrdinalIgnoreCase);
-    static readonly string[] MapPalette={"#065F51","#216477","#3C5275","#267259","#494F75","#395C63"};
-    static readonly string[] InsetPalette={"#147969","#19816F","#207E8B","#426590","#48735F","#556686"};
+    static readonly string[] MapPalette={"#047857","#0F766E","#1F5F4B","#2C3E50","#065F46","#335C52"};
+    static readonly string[] InsetPalette={"#059669","#0D9488","#2E7D5B","#3F5266","#087F5B","#476C63"};
     void Draw(){
         if(!ready||page!=6||mapData==null)return;
         map.Children.Clear();
@@ -55,7 +55,7 @@ public partial class MainWindowController {
         }
         string tooltip=more?string.Join("\n",data.Skip(first).Take(Math.Min(end-first,6)).Select(x=>x.Name+"   "+x.Display)):item.Path;
         var tile=new Border{Child=body,ClipToBounds=true,Width=Math.Max(1,box.Width-2),Height=Math.Max(1,box.Height-2),
-            CornerRadius=new CornerRadius(inset?4:7),Background=Color((inset?InsetPalette:MapPalette)[n]),
+            CornerRadius=new CornerRadius(inset?5:8),Background=Color((inset?InsetPalette:MapPalette)[n]),
             ToolTip=tooltip+"\n"+detail+(more?"":"\n"+(item.DirectoryDetail??item.Type)),Cursor=Cursors.Hand};
         tile.MouseEnter+=(s,e)=>tile.Opacity=0.83;
         tile.MouseLeave+=(s,e)=>tile.Opacity=1;

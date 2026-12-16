@@ -6,7 +6,9 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
+using WpfPath = System.Windows.Shapes.Path;
 
 namespace CleanC {
 public partial class MainWindowController {
@@ -40,15 +42,49 @@ public partial class MainWindowController {
 
     Window ProgressSheet(string title,BatchProgress progress,int total,out DispatcherTimer pulse){
         progress.Total=total;
-        var dialog=CreateSheet(title,510,0,false);
-        var body=new StackPanel{Margin=new Thickness(22,18,22,18)};
-        var caption=new TextBlock{Text=title,FontSize=15,FontWeight=FontWeights.SemiBold};
+        var dialog=CreateSheet(title,560,0,false);
+        var body=new StackPanel{Margin=new Thickness(22,18,22,20)};
+        var header=new DockPanel{Margin=new Thickness(0,0,0,14),LastChildFill=true};
+        var badge=new Border{
+            Width=36,Height=36,CornerRadius=new CornerRadius(10),Background=Color("#E8F8F0"),
+            Margin=new Thickness(0,0,12,0),VerticalAlignment=VerticalAlignment.Center,
+            Child=new WpfPath{
+                Width=17,Height=17,Stretch=Stretch.Uniform,Data=Icons.Sparkle,
+                Stroke=Color("#059669"),StrokeThickness=1.8,
+                StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round
+            }
+        };
+        DockPanel.SetDock(badge,Dock.Left);
+        header.Children.Add(badge);
+
+        var counterText=new TextBlock{FontFamily=new FontFamily("Segoe UI"),FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=Color("#047857")};
+        var counterPill=new Border{
+            Background=Color("#E8F8F0"),BorderBrush=Color("#BEEAD3"),BorderThickness=new Thickness(1),
+            CornerRadius=new CornerRadius(6),Padding=new Thickness(9,3,9,3),Margin=new Thickness(12,0,0,0),
+            VerticalAlignment=VerticalAlignment.Center,Child=counterText,
+            Visibility=total>0?Visibility.Visible:Visibility.Collapsed
+        };
+        if(total>0)counterText.Text="0 / "+total.ToString("N0");
+        DockPanel.SetDock(counterPill,Dock.Right);
+        header.Children.Add(counterPill);
+
+        var titles=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+        var caption=new TextBlock{Text=title,FontSize=15.5,FontWeight=FontWeights.Bold,Foreground=Color("#1D1D1F"),TextTrimming=TextTrimming.CharacterEllipsis};
+        titles.Children.Add(caption);
+        titles.Children.Add(new TextBlock{Text="正在安全处理，可继续浏览主窗口",FontSize=11.5,Foreground=Color("#86868B"),Margin=new Thickness(0,2,0,0)});
+        header.Children.Add(titles);
+        body.Children.Add(header);
+
         var bar=new ProgressBar{Maximum=Math.Max(1,total),Height=7,Foreground=Color("#059669"),
-            Background=Color("#E6F6EE"),BorderThickness=new Thickness(0),Margin=new Thickness(0,12,0,9)};
-        var path=new TextBlock{Text=progress.Path,TextTrimming=TextTrimming.CharacterEllipsis,FontSize=12};
-        body.Children.Add(caption);body.Children.Add(bar);body.Children.Add(path);
+            Background=Color("#E6F6EE"),BorderThickness=new Thickness(0),Margin=new Thickness(0,0,0,12)};
+        var path=new TextBlock{Text=progress.Path,TextTrimming=TextTrimming.CharacterEllipsis,FontSize=12,Foreground=Color("#3A3A3C")};
+        var pathBox=new Border{
+            Background=Color("#F5F5F7"),BorderBrush=Color("#E5E5EA"),BorderThickness=new Thickness(1),
+            CornerRadius=new CornerRadius(8),Padding=new Thickness(11,8,11,8),Child=path
+        };
+        body.Children.Add(bar);body.Children.Add(pathBox);
         body.Children.Add(new TextBlock{Text="关闭后任务继续，点击主窗口右上角「进行中」可查看进度。",FontSize=11.5,
-            Foreground=Color("#6E6E73"),Margin=new Thickness(0,12,0,0)});
+            Foreground=Color("#86868B"),Margin=new Thickness(0,12,0,0)});
         SetSheetContent(dialog,title,body);
         // Limit progress updates to ten per second even for large batches.
         pulse=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
@@ -57,7 +93,13 @@ public partial class MainWindowController {
             int limit=progress.Total;
             bar.IsIndeterminate=limit==0;
             bar.Maximum=Math.Max(limit,1);
-            caption.Text=(progress.Checking?"复查本次涉及的路径":title)+(limit==0?"":"    "+n.ToString("N0")+" / "+limit.ToString("N0"));
+            caption.Text=progress.Checking?"复查本次涉及的路径":title;
+            if(limit==0){
+                counterPill.Visibility=Visibility.Collapsed;
+            }else{
+                counterPill.Visibility=Visibility.Visible;
+                counterText.Text=n.ToString("N0")+" / "+limit.ToString("N0");
+            }
             bar.Value=n;
             path.Text=progress.Path;path.ToolTip=progress.Path;
         };

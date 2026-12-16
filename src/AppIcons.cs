@@ -50,21 +50,30 @@ internal sealed class AppIcons {
     // Shell icons are shared by category or extension. USEFILEATTRIBUTES avoids
     // opening the original file, including offline files and shortcuts.
     readonly Dictionary<string,ImageSource> shellCache=new Dictionary<string,ImageSource>(CI);
-    ImageSource WindowsIcon(){
-        const string key="<windows>";
-        ImageSource image;
-        if(shellCache.TryGetValue(key,out image))return image;
-        IntPtr icon=IntPtr.Zero;
-        try{
-            ExtractIconEx(Path.Combine(Environment.SystemDirectory,"slui.exe"),1,out icon,IntPtr.Zero,1);
-            if(icon==IntPtr.Zero)ExtractIconEx(Path.Combine(Environment.SystemDirectory,"imageres.dll"),31,out icon,IntPtr.Zero,1);
-            if(icon==IntPtr.Zero)return null;
-            var bitmap=Imaging.CreateBitmapSourceFromHIcon(icon,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
-            bitmap.Freeze();
-            return shellCache[key]=bitmap;
-        }catch{return null;}
-        finally{if(icon!=IntPtr.Zero)DestroyIcon(icon);}
+    static readonly ImageSource Win11Logo=CreateWindowsLogo();
+    static ImageSource CreateWindowsLogo(){
+        var grad=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(1,1)};
+        grad.GradientStops.Add(new GradientStop(Color.FromRgb(0x54,0xCE,0xFF),0.0));
+        grad.GradientStops.Add(new GradientStop(Color.FromRgb(0x1A,0x96,0xEE),0.5));
+        grad.GradientStops.Add(new GradientStop(Color.FromRgb(0x00,0x56,0xB8),1.0));
+        grad.Freeze();
+        var panes=new GeometryGroup();
+        panes.Children.Add(new RectangleGeometry(new Rect(1.5,1.5,9.75,9.75),0.45,0.45));
+        panes.Children.Add(new RectangleGeometry(new Rect(12.75,1.5,9.75,9.75),0.45,0.45));
+        panes.Children.Add(new RectangleGeometry(new Rect(1.5,12.75,9.75,9.75),0.45,0.45));
+        panes.Children.Add(new RectangleGeometry(new Rect(12.75,12.75,9.75,9.75),0.45,0.45));
+        panes.Freeze();
+        var bg=new RectangleGeometry(new Rect(0,0,24,24));
+        bg.Freeze();
+        var group=new DrawingGroup();
+        group.Children.Add(new GeometryDrawing(Brushes.Transparent,null,bg));
+        group.Children.Add(new GeometryDrawing(grad,null,panes));
+        group.Freeze();
+        var img=new DrawingImage(group);
+        img.Freeze();
+        return img;
     }
+    ImageSource WindowsIcon(){return Win11Logo;}
     internal ImageSource ShellIcon(Entry item){
         string ext=item.Folder?"":Path.GetExtension(item.Name);
         if(ext.Length>24||ext.IndexOfAny(Path.GetInvalidFileNameChars())>=0)ext="";
@@ -194,6 +203,7 @@ internal sealed class AppIcons {
         if (page == 0) {
             if (entry.Rule==null || string.IsNullOrEmpty(entry.Rule.Owner))return null;
             name = entry.Rule.Owner;
+            if (string.Equals(name,"Windows",StringComparison.OrdinalIgnoreCase))return WindowsIcon();
         }
         if (entry.Type == "商店应用") {
             string package = Path.GetFileName(entry.Path).Split('_')[0];
