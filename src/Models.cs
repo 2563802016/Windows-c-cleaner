@@ -31,12 +31,12 @@ public class Entry : INotifyPropertyChanged {
     public bool PathSelectable {get{return Selectable || ManualPath;}}
     public bool ShowBulkSelection {get{return IsBranch && Open && Children!=null && Children.Any(x=>x.IsLocation && x.PathSelectable);}}
     public bool HasManual {get{return ShowBulkSelection && Children.Any(x=>x.ManualPath);}}
-    public bool HasOptional {get{return ShowBulkSelection && Children.Any(x=>x.HasOptionalParts) && Children.Any(x=>x.Parts.Any(p=>p.Rule.Auto));}}
+    public bool HasOptional {get{return ShowBulkSelection && Children.Any(x=>x.HasOptionalParts) && Children.Any(x=>x.ManualPath||x.Parts.Any(p=>p.Rule.Auto));}}
     public bool HasOptionalParts {get{return IsLocation && Selectable && Parts.Any(p=>!p.Rule.Auto);}}
     public bool AllManualMarked {get{return HasManual && Children.All(x=>!x.ManualPath || x.ManualMarked);}}
     public bool AllOptionalMarked {get{return HasOptional && Children.Where(x=>x.HasOptionalParts).All(x=>x.Parts.All(p=>p.Rule.Auto || p.Chosen));}}
     public bool AllMarked {get{return ShowBulkSelection && Children.All(x=>!x.PathSelectable || x.Selection==true);}}
-    public string ManualAction {get{return AllManualMarked?"取消需确认":"全选需确认";}}
+    public string ManualAction {get{return AllManualMarked?"取消待确认":"全选待确认";}}
     public string OptionalAction {get{return AllOptionalMarked?"取消可选清理":"全选可选清理";}}
     public string AllAction {get{return AllMarked?"取消全选":"全选";}}
     public string BulkSummary {
@@ -54,14 +54,13 @@ public class Entry : INotifyPropertyChanged {
         Notify("ManualAction");Notify("OptionalAction");Notify("AllAction");Notify("BulkSummary");
     }
     public bool ManualMarked {get{return ManualPath && Sources[0].Chosen;}}
+    public bool HasSelection {get{return ManualMarked||Parts.Any(p=>p.Chosen);}}
     public long CheckedBytes {get{return ManualMarked?ManualBytes:Parts.Where(p=>p.Chosen).Sum(p=>p.Size);}}
     public string PathTitle {get{
-        if(IsLocation && Parts.Any(p=>p.Rule.RecentTemp))
-            return Path+(Parts.Any(p=>p.Rule.TempTree)?"   （含全部子目录）":"   （含子目录，不含推荐项）");
         if(!IsLocation || Evidence==null)return Path;
         return Path+"   （"+(PathSelectable?SelectableCount+" 个可选文件":Evidence.Count+" 个只读文件")+"）";
     }}
-    public string PathAdvice {get{return ManualPath?"需确认":Selectable?Advice:"只读";}}
+    public string PathAdvice {get{return ManualPath?"待确认":Selectable?Advice:"只读";}}
     public string PathSize {get{return PathSelectable?Format(SelectableBytes):"—";}}
     public string PathHint {get{
         if(!IsLocation)return Path;
@@ -138,7 +137,7 @@ public class Entry : INotifyPropertyChanged {
                 if(Children!=null && Children.Count>0 && Children[0].IsLocation){
                     int selectable=Children.Count(e=>e.PathSelectable);
                     long bytes=Children.Sum(e=>e.CheckedBytes);
-                    int n=Children.Count(e=>e.CheckedBytes>0);
+                    int n=Children.Count(e=>e.HasSelection);
                     return (n>0?"已选 "+n+" 项 "+Format(bytes)+"  ·  ":"")+
                         (selectable>0?selectable+" 项可选":"只读")+
                         (MatchedBytes>0 && MatchedBytes!=Size?"  ·  匹配占用 "+Format(MatchedBytes):"")+"  ·  "+Note;

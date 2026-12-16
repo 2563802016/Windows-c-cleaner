@@ -34,8 +34,8 @@ public partial class MainWindowController {
         foreach(var row in items){
             if(row.FileId<0||row.NotRead||row.MapOnly)continue;
             var f=scan.Files[row.FileId];
-            if(f.Level<2||f.SystemArea)continue;
-            row.Rule=new Rule{Owner="文件检索",Root=f.Parent,Auto=f.Level==3,Kind="应用缓存",Days=7};
+            if(!f.CacheSelectable||f.SystemArea)continue;
+            row.Rule=new Rule{Owner="文件检索",Root=f.Parent,Auto=f.Level==3,Kind="应用缓存",Days=f.Level==3?7:0};
             row.Rule.Files.Add(new Candidate{Source=f,Path=f.Full,Bytes=f.Size,Stamp=f.Stamp-DateTime.FromFileTimeUtc(0).Ticks});
             row.Note="已核验的可重建缓存。删除后应用可能需要重新下载或生成。";
             row.Selection=selectedCaches.ContainsKey(f.Id);
@@ -115,7 +115,7 @@ public partial class MainWindowController {
                 var result=await Task.Run(()=>{
                     var found=index.Search(selectedFolder,q,sort,similar,source.Token);
                     if(cacheOnly){
-                        found.Files.RemoveAll(f=>f.Level<2||f.SystemArea);
+                        found.Files.RemoveAll(f=>!f.CacheSelectable||f.SystemArea);
                         found.Bytes=found.Files.Sum(f=>f.Size);
                     }
                     return found;
@@ -179,6 +179,11 @@ public partial class MainWindowController {
         return scan.Related(x).Hints.Select(h=>"同名软件设置（只读，可能共享）    "+h);
     }
     void Inspect(Entry x){
+        if(x.ManualPath){
+            if(ShowListDialog("待确认文件",x.Name+"  ·  "+x.Type+"  ·  "+x.SelectableCount+" 个文件  ·  "+x.PathSize,
+                scan.ManualList(x).Select(f=>"需确认    "+Entry.Format(f.Size)+"    "+f.Full),true,"选文件"))ManualDelete(x);
+            return;
+        }
         if(x.IsLocation){
             var filesForCleanup=x.Evidence.OrderByDescending(f=>f.Size);
             if(ShowListDialog("文件明细",x.Name+"  ·  "+x.Type+"  ·  "+x.SelectableCount+" 个可清理文件  ·  "+x.PathSize,
@@ -245,7 +250,7 @@ public partial class MainWindowController {
             options.Children.Add(rowBorder);
         }
         next.Click+=(s,e)=>d.DialogResult=true;
-        SetSheetContent(d,"选择需要清理的缓存",panel);
+        SetSheetContent(d,"选择需要清理的项目",panel);
         if(d.ShowDialog()==true)CleanPicked(chosen);
     }
 }

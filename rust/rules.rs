@@ -584,13 +584,7 @@ pub fn shell_cache(idx: &Index, i: usize) -> bool {
         && windows_payload(r"microsoft\windows\explorer", &f.name).is_some()
 }
 
-fn add_windows_caches(
-    idx: &Index,
-    local: &str,
-    groups: &mut Vec<Group>,
-    allowed: &mut [u8],
-    now: u64,
-) {
+fn add_windows_caches(idx: &Index, local: &str, groups: &mut Vec<Group>, allowed: &mut [u8]) {
     if local.is_empty() {
         return;
     }
@@ -623,7 +617,6 @@ fn add_windows_caches(
                 || f.bytes == 0
                 || f.modified == 0
                 || f.created == 0
-                || f.modified.max(f.created) > now - 7 * DAY
             {
                 continue;
             }
@@ -655,45 +648,11 @@ fn add_windows_caches(
     }
 }
 
-// Evidence can describe many locations. Only verified disposable payloads
-// cross the authorization boundary. In particular a Temp path, a file name or
-// a recommendation from the detection pass cannot on its own grant deletion.
+// Keep each category's original level. The UI hides rows with no eligible
+// files after preflight, without changing how a candidate is classified.
 pub fn classify(idx: &Index) -> (Vec<Group>, Vec<u8>) {
-    let (mut groups, detected) = detect(idx);
-    let mut allowed = vec![0; idx.files.len()];
-    let now = now();
-    let local = env_path("LOCALAPPDATA");
-    let roam = env_path("APPDATA");
-    for group in &mut groups {
-        if !group.protected && group.kind == CACHE && !group.temp {
-            for &i in &group.files {
-                let f = &idx.files[i];
-                let path = &idx.dirs[f.dir].lower;
-                if !matches!(detected[i], OPTIONAL | AUTO)
-                    || idx.protected(i)
-                    || f.created == 0
-                    || f.modified == 0
-                    || f.modified.max(f.created) > now - 7 * DAY
-                    || !(under(path, &local) || under(path, &roam))
-                {
-                    continue;
-                }
-                let name = f.name.as_ref();
-                let gpu = re!(r"\\(?:d3dscache|dxcache|glcache|vkcache)$").is_match(path)
-                    && re!(r"^[a-f0-9-]{8,80}\.(?:dxcache|glcache|nvph|vkcache|bin)$")
-                        .is_match(name);
-                let firefox =
-                    path.ends_with(r"\cache2\entries") && re!(r"^[a-f0-9]{40}$").is_match(name);
-                let web=re!(r"\\(?:cache(?:\\cache_data)?|code cache\\(?:js|wasm)|gpucache|shadercache|grshadercache|graphitedawncache)$").is_match(path)
-                    && re!(r"^(?:f_[a-f0-9]{6,8}|[a-f0-9]{16}_[0-9]+|[a-f0-9]{16}_s)$").is_match(name);
-                if gpu || firefox || web {
-                    allowed[i] = detected[i]
-                }
-            }
-        }
-        group.protected = group.files.iter().all(|&i| allowed[i] == 0);
-    }
-    add_windows_caches(idx, &local, &mut groups, &mut allowed, now);
+    let (mut groups, mut allowed) = detect(idx);
+    add_windows_caches(idx, &env_path("LOCALAPPDATA"), &mut groups, &mut allowed);
     (groups, allowed)
 }
 
@@ -1117,7 +1076,7 @@ mod tests {
         idx.files[2].created = now();
         idx.files[4].flags = 1;
         assert_eq!(
-            detect(&idx).1,
+            classify(&idx).1,
             [AUTO, OPTIONAL, OPTIONAL, OPTIONAL, 0, 0, 0, MANUAL]
         );
     }
@@ -1149,9 +1108,11 @@ mod tests {
         let (groups, levels) = classify(&idx);
         assert_eq!(
             levels,
-            [OPTIONAL, 0, 0, OPTIONAL, OPTIONAL, 0, 0, 0, 0, 0, 0]
+            [
+                OPTIONAL, MANUAL, MANUAL, OPTIONAL, OPTIONAL, 0, 0, OPTIONAL, 0, MANUAL, 0
+            ]
         );
-        for i in [0, 3, 4] {
+        for i in [0, 3, 4, 7] {
             let owners = groups
                 .iter()
                 .filter(|g| g.files.contains(&i))
@@ -1164,7 +1125,7 @@ mod tests {
         assert!(idx.protected(5));
     }
     #[test]
-    fn only_old_regenerable_payloads_are_authorized() {
+    fn classification_preserves_temp_logs_recent_cache_and_review() {
         let mut idx = fixture(&[
             (
                 r"Example\Cache",
@@ -1180,9 +1141,14 @@ mod tests {
         idx.files[4].flags = 0x400;
         let (_, levels) = classify(&idx);
         assert_eq!(levels[2], OPTIONAL);
-        assert!(levels.iter().enumerate().all(|(i, &n)| i == 2 || n == 0));
+        assert_eq!(levels[3], OPTIONAL);
+        assert_eq!(levels[4], 0);
+        assert_eq!(levels[5], MANUAL);
+        assert_eq!(&levels[6..9], &[OPTIONAL, AUTO, OPTIONAL]);
+        assert_eq!(levels[9], OPTIONAL);
+        assert_eq!(levels[10], 0);
         idx.dirs[idx.files[2].dir].system = true;
-        assert!(classify(&idx).1.iter().all(|&n| n == 0));
+        assert!(classify(&idx).1[..6].iter().all(|&n| n == 0));
     }
     #[test]
     fn verified_cache_uses_layout_and_evidence() {

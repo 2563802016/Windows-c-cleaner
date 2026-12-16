@@ -392,21 +392,18 @@ impl Index {
         if !tick(s.files.len()) {
             return None;
         }
-        // Verify current metadata and hard-link count for every cache candidate.
+        // A failed cleanup preflight does not make an indexed file unreadable.
         let refused: Vec<_> = s
             .allowed
             .par_iter()
             .enumerate()
-            .filter(|&(_, v)| *v != 0)
-            .filter_map(|(i, _)| {
-                crate::clean::preflight(&s, i)
-                    .err()
-                    .map(|reason| (i, reason))
-            })
+            .filter_map(|(i, &v)| (v != 0 && crate::clean::preflight(&s, i).is_err()).then_some(i))
             .collect();
-        for (i, reason) in refused {
+        for i in refused {
             s.allowed[i] = 0;
-            s.skipped.push((s.full(i), reason.into()));
+        }
+        for group in &mut s.groups {
+            group.protected = group.files.iter().all(|&i| s.allowed[i] == 0);
         }
         s.catalog = crate::search::Catalog::build(&mut s);
         s.elapsed = start.elapsed().as_secs_f64();

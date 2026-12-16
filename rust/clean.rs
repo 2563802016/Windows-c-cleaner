@@ -58,8 +58,10 @@ pub fn preflight(idx: &Index, i: usize) -> Result<(), &'static str> {
 }
 // A file ID has meaning only within its immutable snapshot. No caller-supplied path.
 pub fn remove(idx: &Index, i: usize, level: u8) -> i32 {
-    if !matches!(level, crate::rules::OPTIONAL | crate::rules::AUTO)
-        || idx.allowed.get(i) != Some(&level)
+    if !matches!(
+        level,
+        crate::rules::MANUAL | crate::rules::OPTIONAL | crate::rules::AUTO
+    ) || idx.allowed.get(i) != Some(&level)
         || idx.protected(i)
     {
         return 1;
@@ -197,7 +199,11 @@ mod tests {
         fs::write(&p, b"new").unwrap();
         assert_eq!(remove(&idx, 0, OPTIONAL), 6);
         assert_eq!(fs::read(&p).unwrap(), b"new");
-        fs::remove_file(p).unwrap();
+        idx.files[0] = File::read("fixture.tmp".into(), 0, &fs::metadata(&p).unwrap());
+        idx.allowed[0] = crate::rules::MANUAL;
+        assert_ne!(remove(&idx, 0, OPTIONAL), 0);
+        assert_eq!(remove(&idx, 0, crate::rules::MANUAL), 0);
+        assert!(!p.exists());
         fs::remove_dir(folder).unwrap();
     }
 

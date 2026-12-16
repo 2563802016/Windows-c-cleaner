@@ -102,7 +102,10 @@ public partial class Scanner : IDisposable {
         int n=reader.ReadInt32();
         var files=new List<IndexedFile>(n);
         for(int i=0;i<n;i++)files.Add(Files[reader.ReadInt32()]);
-        string note=locked?"仅供查看。未确认可以安全重建，已锁定。":"只允许选择已核验且超过 7 天的可重建缓存。清理后应用可能需要重新下载或生成缓存。";
+        string note=locked?"仅供查看，当前不可清理。":temp?"包含子目录和近期文件。建议保存工作并退出安装程序，再核对清单。":
+            kind=="诊断日志"?"排查软件故障时建议保留日志。":
+            kind=="构建缓存"?"可能由多个项目共用，请退出构建工具后再核对。":
+            "清理前请关闭相关软件并核对所选文件。";
         var row=new Entry(owner,path,files.Sum(f=>f.Size),kind,note,locked?8:6){
             OwnerLabel=owner,AuditOnly=!locked,IsProtected=locked,Evidence=files};
         string keyword=kind=="诊断日志"?"日志":kind=="应用缓存"?"缓存":kind;
@@ -112,9 +115,10 @@ public partial class Scanner : IDisposable {
         if(locked)return;
         foreach(var batch in files.Where(f=>f.Level>=2).GroupBy(f=>f.Level)){
             var r=new Rule{Owner=owner,Name=owner+" · "+kind,Root=path,Kind=kind,Why=note,Auto=batch.Key==3,Style=1,
-                Days=7,TempTree=temp&&batch.Key==3};
+                Days=batch.Key==3?7:0,TempTree=temp&&batch.Key==3};
             if(temp&&!r.Auto)r.RecentTemp=true;
             foreach(var file in batch){
+                file.CacheSelectable=kind.EndsWith("缓存",StringComparison.Ordinal);
                 var c=new Candidate{Source=file,Path=file.Full,Bytes=file.Size,Stamp=file.Stamp-DateTime.FromFileTimeUtc(0).Ticks};
                 r.Files.Add(c);
             }
@@ -281,7 +285,8 @@ public static partial class Cleaner {
     }
     internal static bool RemoveManual(Scanner scan,Entry row,IndexedFile file,out string reason){
         reason=Reasons[1];
-        return scan.Permits(row,file)&&RemoveItem(scan,file,out reason);
+        return file!=null&&scan.Permits(row,file)&&(row.ManualPath?file.Level==1:file.Level>=2)
+            &&RemoveItem(scan,file,out reason);
     }
     public static bool Remove(Scanner scan,Rule rule,Candidate file,out string reason){
         reason=Reasons[1];

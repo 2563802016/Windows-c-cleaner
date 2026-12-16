@@ -86,19 +86,39 @@ class QA {
    Action<int,string> go=(n,path)=>{nav.Invoke(p,new object[]{n,path});w.UpdateLayout();};
    Action<int> filter=n=>{((Button)chips.Children[n]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));w.UpdateLayout();};
    Action<string> save=key=>{w.UpdateLayout();if(args.Length>0)SaveScreen(w,args[0]+"."+key+".png");};
-   Check(scan.AppLocations.All(x=>!x.CanManual)&&!all.Any(x=>Scanner.Under(x.Path,folder)),"locked sample cannot be deleted");
+   Check(!scan.AppLocations.SelectMany(x=>x.Evidence).Any(f=>f.Full==locked),"locked sample cannot be deleted");
    Check(scan.Files.Any(x=>x.Full==locked),"locked file still indexed");
    Check(chips.Children.Cast<Button>().Select(x=>x.Content as string).SequenceEqual(new[]{"全部","推荐","可选"}),"only cleanup filters");
    Check(top.All(b=>b.Children.Count>0&&b.Children.All(c=>c.PathSelectable&&c.Size==c.SelectableBytes&&c.Evidence.Count==c.SelectableCount)),"no locked groups or paths in cleanup");
    var visibleFiles=scan.AppLocations.SelectMany(x=>x.Evidence).ToList();
-   Check(visibleFiles.Count==all.Count && !all.Select(c=>c.Path).Except(visibleFiles.Select(f=>f.Full),StringComparer.OrdinalIgnoreCase).Any(),"every eligible file listed exactly once");
+   var reviews=scan.AppLocations.Where(x=>x.ManualPath).ToList();
+   var reviewFiles=reviews.SelectMany(x=>x.Evidence).ToList();
+   Check(visibleFiles.Count==all.Count+reviewFiles.Count && visibleFiles.Distinct().Count()==visibleFiles.Count && !all.Select(c=>c.Path).Except(visibleFiles.Select(f=>f.Full),StringComparer.OrdinalIgnoreCase).Any(),"every eligible file listed exactly once");
+   Check(reviews.All(x=>x.Selection==false&&scan.Optional.Contains(x)&&!scan.Recommended.Contains(x)),"review files start unchecked");
+   var temp=scan.AppLocations.Where(x=>x.Type=="临时文件").ToList();
+   Console.WriteLine("Review rows {0} files {1}, Temp rows {2} files {3}",reviews.Count,reviewFiles.Count,temp.Count,temp.Sum(x=>x.SelectableCount));
+   if(reviews.Count>0){
+       var manual=reviews[0];
+       manual.Selection=true;
+       Check(manual.CheckedBytes==manual.Size&&manual.PathAdvice=="待确认"&&manual.CanManual,"select review row");
+       ((Button)w.FindName("SelectAuto")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+       Check(!manual.ManualMarked,"recommended clears manual selection");
+   }
    for(int n=0;n<40&&!top.Any(b=>b.Name!="Windows"&&b.AppIcon!=null);n++)await System.Threading.Tasks.Task.Delay(200);
    Console.WriteLine("Application icons "+top.Count(b=>b.AppIcon!=null));
    save("compact");
+   var tempRoot=top.SingleOrDefault(x=>x.Name=="临时文件");
+   if(tempRoot!=null){
+       var toggleTemp=p.GetType().GetMethod("ToggleBranch",flags);
+       toggleTemp.Invoke(p,new object[]{tempRoot});
+       list.ScrollIntoView(tempRoot.Children[0]);w.UpdateLayout();
+       save("temp");
+       toggleTemp.Invoke(p,new object[]{tempRoot});
+   }
    var win=top.SingleOrDefault(x=>x.Name=="Windows");
    if(win!=null){
        Console.WriteLine("Windows "+win.Display+" "+string.Join(", ",win.Children.Select(c=>c.Type+" "+c.SelectableCount)));
-       Check(win.AppIcon!=null&&win.Children.All(x=>x.CanManual==false&&x.PathSelectable&&x.Selection==false),"Windows icon and optional cache");
+       Check(win.AppIcon!=null&&win.Children.All(x=>!x.ManualPath&&x.PathSelectable&&x.Selection==false),"Windows icon and optional cache");
        list.ScrollIntoView(win);w.UpdateLayout();
        var row=(FrameworkElement)list.ItemContainerGenerator.ContainerFromItem(win);
        Console.WriteLine("Collapsed height "+row.ActualHeight);

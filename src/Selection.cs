@@ -10,23 +10,40 @@ public partial class Scanner {
     public readonly List<Entry> Optional=new List<Entry>();
     public readonly List<Entry> AppLocations=new List<Entry>();
     public readonly List<Entry> Recommended=new List<Entry>();
-    Entry Location(Entry source,List<Entry> parts){
-        // Keep shared check states, but expose only the current filter's files.
-        var files=parts.SelectMany(x=>x.Rule.Files).Select(x=>x.Source).ToList();
-        return new Entry(source.Name,source.Path,parts.Sum(p=>p.Size),source.Type,source.Note,6,false){
+    Entry Location(Entry source,List<Entry> parts,List<IndexedFile> review=null){
+        // Keep shared check states, but expose only this row's files.
+        var files=review??parts.SelectMany(x=>x.Rule.Files).Select(x=>x.Source).ToList();
+        var row=new Entry(source.Name,source.Path,files.Sum(f=>f.Size),source.Type,source.Note,6,false){
             IsLocation=true,Sources=new List<Entry>{source},Parts=parts,AuditOnly=true,Evidence=files,
             SearchTerms=source.Keywords+" "+string.Join(" ",files.Select(f=>f.Name)),
             OwnerLabel=source.OwnerLabel??source.Name
         };
+        manualFiles[row]=new HashSet<IndexedFile>(files);
+        row.ManualCount=files.Count;
+        if(review!=null){
+            row.ManualBytes=row.Size;
+            row.SearchTerms+=" 待确认 需确认";
+            row.Note="需逐项核对，可能包含软件资源或个人数据。";
+        }
+        return row;
     }
     internal void IndexLocations(){
-        foreach(var source in CacheAudit.Where(e=>!e.IsProtected&&e.Parts.Count!=0)){
-            var all=Location(source,source.Parts);
-            AppLocations.Add(all);
-            var recommended=source.Parts.Where(e=>e.Rule.Auto).ToList();
-            var optional=source.Parts.Where(e=>!e.Rule.Auto).ToList();
-            if(recommended.Count>0)Recommended.Add(optional.Count==0?all:Location(source,recommended));
-            if(optional.Count>0)Optional.Add(recommended.Count==0?all:Location(source,optional));
+        foreach(var source in CacheAudit.Where(e=>!e.IsProtected)){
+            if(source.Parts.Count!=0){
+                var all=Location(source,source.Parts);
+                AppLocations.Add(all);
+                var recommended=source.Parts.Where(e=>e.Rule.Auto).ToList();
+                var optional=source.Parts.Where(e=>!e.Rule.Auto).ToList();
+                if(recommended.Count>0)Recommended.Add(optional.Count==0?all:Location(source,recommended));
+                if(optional.Count>0)Optional.Add(recommended.Count==0?all:Location(source,optional));
+            }
+            // One directory can contain both standard and review-only files.
+            // Never let a regular checkbox include files requiring confirmation.
+            var review=source.Evidence.Where(f=>f.Level==1&&!f.SystemArea).ToList();
+            if(review.Count==0)continue;
+            var manual=Location(source,new List<Entry>(),review);
+            AppLocations.Add(manual);
+            Optional.Add(manual);
         }
     }
     internal bool Permits(Entry row,IndexedFile file){

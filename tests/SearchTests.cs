@@ -138,7 +138,16 @@ class SearchTests {
         FolderStats stats;
         Check(scan.Index.TryStats(Scanner.Root,out stats)&&stats.Files==scan.Files.Count&&stats.Directories==scan.Dirs.Count-1&&stats.Bytes==scan.Files.Sum(f=>f.Size),"whole drive counts");
         Check(scan.Files.Where(f=>f.SystemArea).All(f=>f.Level==0),"System candidates");
-        Check(scan.Files.All(f=>f.Level!=1),"Manual deletion disabled");
+        Check(scan.AppLocations.Concat(scan.Optional).Concat(scan.Recommended).All(x=>
+            x.CanManual && new HashSet<IndexedFile>(scan.ManualList(x)).SetEquals(x.Evidence)
+            && x.Evidence.All(f=>scan.Permits(x,f))),"Individual selection matches displayed files");
+        var review=scan.AppLocations.Where(x=>x.ManualPath).ToList();
+        var reviewed=review.SelectMany(x=>scan.ManualList(x)).ToList();
+        Check(new HashSet<IndexedFile>(reviewed).SetEquals(scan.Files.Where(f=>f.Level==1)),"Manual scope");
+        Check(reviewed.Distinct().Count()==reviewed.Count&&reviewed.All(f=>!f.CacheSelectable&&!f.SystemArea),"Review only once");
+        Check(scan.AppLocations.All(x=>x.PathSelectable&&x.Evidence.All(f=>f.Level>0&&!f.SystemArea)),"Only selectable paths");
+        Check(scan.Files.Where(f=>f.CacheSelectable).All(f=>f.Level>=2),"Cache scope");
+        Console.WriteLine("Cleanup rows {0}, optional {1}, review {2}, reviewed files {3}, Temp files {4}",scan.AppLocations.Count,scan.Optional.Count(x=>!x.ManualPath),review.Count,reviewed.Count,scan.AppLocations.Where(x=>x.Type=="临时文件").Sum(x=>x.SelectableCount));
         Check(scan.Index.Below(Scanner.Root).Distinct().Count()==scan.Files.Count,"System index scope");
         var system=scan.Index.Search(Scanner.Root,@"windows\system32",0,false,CancellationToken.None);
         Check(system.Files.Any(f=>f.Full.Equals(@"C:\Windows\System32",StringComparison.OrdinalIgnoreCase)),"folder path match");

@@ -895,10 +895,12 @@
                   <!-- Bulk Selection Strip -->
                   <Border Visibility="{Binding ShowBulkSelection,Converter={StaticResource vis}}" Margin="34,2,4,6" Padding="12,7" CornerRadius="8" Background="#F4F6F8" BorderBrush="#E5E7EB" BorderThickness="1">
                     <DockPanel>
+                      <Button DockPanel.Dock="Left" Tag="selectManual" Content="{Binding ManualAction}" Visibility="{Binding HasManual,Converter={StaticResource vis}}" Style="{StaticResource SoftAmberBtn}" Margin="0,0,6,0"
+                              ToolTip="只切换本组待确认文件，删除前还需核对清单。"/>
                       <Button DockPanel.Dock="Left" Tag="selectOptional" Content="{Binding OptionalAction}" Visibility="{Binding HasOptional,Converter={StaticResource vis}}" Style="{StaticResource SoftGreenBtn}" Margin="0,0,6,0"
                               ToolTip="只切换本软件当前筛选结果中的可选清理文件，保留推荐项的选择。"/>
                       <Button DockPanel.Dock="Left" Tag="selectAll" Content="{Binding AllAction}" Style="{StaticResource MiniBtn}" Padding="11,4.5" Margin="0,0,12,0"
-                              ToolTip="切换本软件当前筛选结果中的全部可选项，包括推荐与可选缓存。"/>
+                              ToolTip="切换本软件当前筛选结果中的所有项目，包括待确认项。"/>
                       <TextBlock Text="{Binding BulkSummary}" VerticalAlignment="Center" FontSize="11.5" Foreground="#61616B" TextTrimming="CharacterEllipsis"/>
                     </DockPanel>
                   </Border>

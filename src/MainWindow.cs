@@ -37,7 +37,7 @@ public partial class MainWindowController {
     static readonly string[] Titles = { "垃圾清理", "已装软件", "应用数据", "大文件", "个人目录", "目录浏览", "空间地图", "C 盘文件" };
     static readonly string[] FilterLabels = { "全部", "推荐", "可选" };
     static readonly string[] Hints = {
-        "仅允许清理已核验且满 7 天的缓存。",
+        "仅默认勾选推荐项，待确认文件请先核对。",
         "点击「卸载」启动原厂向导，结束后复查 C 盘。其他盘大小采用登记值。",
         "按应用数据目录展示，可能含聊天记录、配置与存档，建议应用内管理。",
         "仅列出 100 MB 及以上单文件，虚拟磁盘或镜像请核对后再处理。",
@@ -397,7 +397,7 @@ public partial class MainWindowController {
 
             var cleanable = scan.Pages[0].Where(x => x.CanClean).ToList();
             cleanableBytes = scan.AppLocations.Sum(x=>x.SelectableBytes);
-            T("Amount").ToolTip="仅限已核验且超过 7 天的可重建缓存。清理时会跳过占用或已变更的文件。";
+            T("Amount").ToolTip="包含推荐、可选和待确认项。清理时会跳过被占用或已变更的文件。";
             Drive();
 
             T("Amount").Text = Entry.Format(cleanableBytes);
@@ -412,7 +412,7 @@ public partial class MainWindowController {
             T("Status").ToolTip = scan.ScanMethod+" · 已扫描可读目录合计 " + Entry.Format(scan.Dirs.ContainsKey(Scanner.Root) ? scan.Dirs[Scanner.Root] : 0);
             navCounts[7].Text=scan.Count.ToString("N0");
             T("Status").Text = string.Format("{0:N0} 文件 · {1:N0} 目录",scan.Count,scan.Dirs.Count);
-            Cleaner.WriteLog("扫描完成：读取 " + scan.Count + " 个文件，发现可清理项 " + cleanable.Count + " 个");
+            Cleaner.WriteLog("扫描完成：读取 " + scan.Count + " 个文件，可勾选位置 " + scan.AppLocations.Count + " 个，其中待确认 " + scan.AppLocations.Count(x=>x.ManualPath) + " 个");
             LoadIcons(scan,stop.Token);
             if (pendingReview != null) FinishReview();
             else Navigate(0, Scanner.Root);
@@ -547,7 +547,7 @@ public partial class MainWindowController {
             T("Hint").Text = "已展示 " + Entry.Format(view.Sum(x => Math.Max(0, x.Size))) + "（不含 Windows 与未读区），点击色块下钻。";
         }
 
-        if(page==0 && trashFilter==2) T("Hint").Text="可按位置勾选，清理后应用可能需要重新生成缓存。";
+        if(page==0 && trashFilter==2) T("Hint").Text="含临时文件和待确认项，删除前请核对清单。";
         B("Sort").Content = q.Length>0 && rankRows?"相关性":(appTree?"可勾选":"大小")+(ascending?"  ↑":"  ↓");
         BindRows(q);
 
@@ -570,7 +570,7 @@ public partial class MainWindowController {
     void UpdateSelectionSummary() {
         if (!ready) return;
         if(useTree && visible!=null)foreach(var e in visible.Where(n=>n.IsBranch))e.RefreshSelection();
-        int checkedCount=page==0?view.Count(x=>x.CheckedBytes>0 || x.ManualMarked):0;
+        int checkedCount=page==0?view.Count(x=>x.HasSelection):0;
         long checkedSize=page==0?view.Sum(x=>x.CheckedBytes):0;
         T("Selection").Text = page == 0
             ? "已选 " + checkedCount + " 项  ·  " + Entry.Format(checkedSize)
@@ -1059,7 +1059,7 @@ public partial class MainWindowController {
         if (page != 0) { trashFilter=0; StyleFilterChips(); Navigate(0, Scanner.Root); return; }
 
         var picked = Picked();
-        CleanPicked(picked,view.Where(x=>x.ManualMarked).ToList(),view.Count(e=>e.CheckedBytes>0 || e.ManualMarked));
+        CleanPicked(picked,view.Where(x=>x.ManualMarked).ToList(),view.Count(e=>e.HasSelection));
     }
     async void CleanPicked(List<Entry> picked,List<Entry> explicitPaths=null,int locationCount=0) {
         if(explicitPaths==null)explicitPaths=new List<Entry>();
