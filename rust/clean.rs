@@ -13,9 +13,39 @@ use windows_sys::Win32::Storage::FileSystem::*;
 unsafe extern "system" {
     fn SfcIsFileProtected(unused: *mut std::ffi::c_void, path: *const u16) -> i32;
 }
+// Fail closed before exposing an item to selection. Delete repeats all
+// identity checks under the same exclusive handle as the disposition call.
+pub fn preflight(idx: &Index, i: usize) -> Result<(), &'static str> {
+    let path = idx.full(i);
+    let f = &idx.files[i];
+    let h = fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .map_err(|_| "占用或权限受限")?;
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe { GetFileInformationByHandle(h.as_raw_handle(), &mut info) } == 0
+        || info.nNumberOfLinks != 1
+        || info.dwFileAttributes & (BLOCK | FILE_ATTRIBUTE_HIDDEN) != 0
+    {
+        return Err("链接或受保护属性");
+    }
+    let m = h.metadata().map_err(|_| "无法读取属性")?;
+    if m.file_size() != f.bytes
+        || m.last_write_time() != f.modified
+        || m.creation_time() != f.created
+    {
+        return Err("文件已变化");
+    }
+    Ok(())
+}
 // A file ID has meaning only within its immutable snapshot. No caller-supplied path.
 pub fn remove(idx: &Index, i: usize, level: u8) -> i32 {
-    if idx.system || level == 0 || idx.allowed.get(i) != Some(&level) {
+    if !matches!(level, crate::rules::OPTIONAL | crate::rules::AUTO)
+        || idx.allowed.get(i) != Some(&level)
+        || idx.protected(i)
+    {
         return 1;
     }
     let path = idx.full(i);
@@ -111,7 +141,7 @@ pub fn remove(idx: &Index, i: usize, level: u8) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{index::*, rules::MANUAL};
+    use crate::{index::*, rules::OPTIONAL};
     #[test]
     fn only_snapshot_files() {
         let folder = std::env::temp_dir().join(format!(
@@ -138,25 +168,25 @@ mod tests {
             0,
             &fs::metadata(&p).unwrap(),
         ));
-        idx.allowed.push(MANUAL);
-        assert_ne!(remove(&idx, 1, MANUAL), 0);
-        assert_ne!(remove(&idx, 0, 2), 0);
+        idx.allowed.push(OPTIONAL);
+        assert_ne!(remove(&idx, 1, OPTIONAL), 0);
+        assert_ne!(remove(&idx, 0, 1), 0);
         let lock = fs::File::open(&p).unwrap();
-        assert_eq!(remove(&idx, 0, MANUAL), 4);
+        assert_eq!(remove(&idx, 0, OPTIONAL), 4);
         drop(lock);
         let link = folder.join("other.tmp");
         fs::hard_link(&p, &link).unwrap();
-        assert_eq!(remove(&idx, 0, MANUAL), 8);
+        assert_eq!(remove(&idx, 0, OPTIONAL), 8);
         fs::remove_file(link).unwrap();
         fs::write(&p, b"changed").unwrap();
-        assert_eq!(remove(&idx, 0, MANUAL), 6);
+        assert_eq!(remove(&idx, 0, OPTIONAL), 6);
         idx.files[0] = File::read("fixture.tmp".into(), 0, &fs::metadata(&p).unwrap());
-        assert_eq!(remove(&idx, 0, MANUAL), 0);
+        assert_eq!(remove(&idx, 0, OPTIONAL), 0);
         assert!(!p.exists());
-        assert_ne!(remove(&idx, 0, MANUAL), 0);
+        assert_ne!(remove(&idx, 0, OPTIONAL), 0);
         // A recreated file must survive replay of the previous snapshot.
         fs::write(&p, b"new").unwrap();
-        assert_eq!(remove(&idx, 0, MANUAL), 6);
+        assert_eq!(remove(&idx, 0, OPTIONAL), 6);
         assert_eq!(fs::read(&p).unwrap(), b"new");
         fs::remove_file(p).unwrap();
         fs::remove_dir(folder).unwrap();

@@ -25,7 +25,7 @@ internal static class Native {
     internal delegate int PresentFn(int registry,[MarshalAs(UnmanagedType.LPWStr)]string request,UIntPtr length);
     internal delegate int UninstallFn(Snapshot snapshot,int id,Emit receive);
     internal delegate int Tick(int count);
-    internal delegate IntPtr ScanFn(Snapshot previous,Tick progress,Emit receive);
+    internal delegate IntPtr ScanFn(Tick progress,Emit receive);
     internal delegate void FreeFn(IntPtr snapshot);
     internal delegate void VisitFn(Snapshot snapshot,int id);
     internal delegate int RemoveFn(Snapshot snapshot,int id,byte level);
@@ -95,7 +95,18 @@ internal static class Native {
     }
 }
 
+internal struct FolderStats {
+    internal int Files,Directories;
+    internal long Bytes,Modified;
+    internal string Detail { get {return Files.ToString("N0")+" 个文件  ·  "+Directories.ToString("N0")+" 个子目录";} }
+}
 internal sealed class FileIndex {
+    internal FolderStats[] Totals;
+    internal bool TryStats(string path,out FolderStats stats){
+        int id;stats=new FolderStats();
+        if(Totals==null||!ids.TryGetValue(path,out id))return false;
+        stats=Totals[id];return true;
+    }
     internal readonly Snapshot Handle;
     readonly string[] dirs;
     readonly Dictionary<string,int> ids;

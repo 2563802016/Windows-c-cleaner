@@ -45,7 +45,7 @@ impl Batch {
         }
     }
 }
-fn publish(idx: &Index, base: Option<&Index>, emit: Emit) -> Option<()> {
+fn publish(idx: &Index, emit: Emit) -> Option<()> {
     let mut b = Batch(Vec::with_capacity(270000), emit);
     b.number(1);
     b.number(idx.dirs.len());
@@ -61,22 +61,31 @@ fn publish(idx: &Index, base: Option<&Index>, emit: Emit) -> Option<()> {
             pages[i] = 2;
         }
     }
+    // All entries share one parent-first tree, including locked files.
+    let mut totals = vec![(0usize, 0usize); idx.dirs.len()];
+    for f in &idx.files {
+        totals[f.dir].0 += 1;
+    }
+    for i in (1..idx.dirs.len()).rev() {
+        let (files, dirs) = totals[i];
+        let parent = idx.dirs[i].parent;
+        totals[parent].0 += files;
+        totals[parent].1 += dirs + 1;
+    }
     for (i, d) in idx.dirs.iter().enumerate() {
         b.number(2);
         b.text(&d.path);
         b.long(d.bytes);
         b.number(d.system as usize);
         b.number(d.parent);
+        b.number(totals[i].0);
+        b.number(totals[i].1);
+        b.long(d.modified);
         b.number(if d.bytes > 0 { pages[i] } else { 0 });
         b.maybe()?;
     }
     let mut sent = vec![false; idx.files.len()];
-    for (j, f) in idx
-        .files
-        .iter()
-        .enumerate()
-        .skip(base.map_or(0, |s| s.files.len()))
-    {
+    for (j, f) in idx.files.iter().enumerate() {
         b.number(3);
         b.number(f.dir);
         let key = idx.catalog.keys[j] as usize;
@@ -90,7 +99,8 @@ fn publish(idx: &Index, base: Option<&Index>, emit: Emit) -> Option<()> {
         b.long(f.modified);
         b.number(f.flags as usize);
         b.number(idx.allowed.get(j).copied().unwrap_or(0) as usize);
-        b.number((base.is_none() && f.bytes >= 100 * 1024 * 1024) as usize);
+        b.number(idx.protected(j) as usize);
+        b.number((f.bytes >= 100 * 1024 * 1024) as usize);
         b.maybe()?;
     }
     for (path, reason) in &idx.skipped {
@@ -131,7 +141,7 @@ fn publish(idx: &Index, base: Option<&Index>, emit: Emit) -> Option<()> {
         b.number(a.review as usize);
         b.maybe()?
     }
-    if base.is_none() {
+    {
         related::review(idx, &mut b)?;
         let guards = [
             (
@@ -185,14 +195,13 @@ fn publish(idx: &Index, base: Option<&Index>, emit: Emit) -> Option<()> {
 // SAFETY: all exported handles are obtained from cc_scan and kept alive by
 // SafeHandle. Native unwinding cannot cross the managed callback boundary.
 #[unsafe(no_mangle)]
-unsafe extern "system" fn cc_scan(previous: *const Index, tick: Tick, emit: Emit) -> *mut Index {
+unsafe extern "system" fn cc_scan(tick: Tick, emit: Emit) -> *mut Index {
     catch_unwind(|| {
-        let base = unsafe { previous.as_ref() };
-        let mut idx = Index::scan(base, |n| tick(n as i32) != 0)?;
+        let mut idx = Index::scan(|n| tick(n as i32) != 0)?;
         if tick(idx.files.len() as i32) == 0 {
             return None;
         }
-        publish(&idx, base, emit)?;
+        publish(&idx, emit)?;
         for g in &mut idx.groups {
             g.files = vec![];
         }

@@ -13,7 +13,8 @@ public partial class MainWindowController {
     ObservableCollection<Entry> visible;
     bool useTree {get{return page==0 || page==2 || page==3 || (page==1 && programMode==0);}}
     bool searching;
-    bool appTree {get{return page==0 && trashFilter!=5;}}
+    bool windowsTab {get{return page==0 && trashFilter==5;}}
+    bool appTree {get{return page==0 && !windowsTab;}}
     string Category(Entry row){
         string t=row.Type??"";
         if(page==1){
@@ -42,7 +43,7 @@ public partial class MainWindowController {
                 default:return "其他大文件";
             }
         }
-        if(trashFilter==5)return row.Name.Split('·')[0].Trim();
+        if(windowsTab)return row.WindowsGroup;
         return row.OwnerLabel??row.Name;
     }
     int CategoryIcon(string category){
@@ -64,12 +65,12 @@ public partial class MainWindowController {
         long occupied=items.Where(e=>e.Size>0).Sum(e=>e.Size);
         long total=appTree?items.Sum(e=>e.SelectableBytes):occupied;
         // Protected overview paths may contain other entries, so their sizes are never added.
-        bool unknown=appTree?!items.Any(e=>e.PathSelectable):protectedSummary || items.All(e=>e.Size<0) || page==1;
+        bool unknown=appTree?!items.Any(e=>e.PathSelectable):(protectedSummary&&!windowsTab) || items.All(e=>e.Size<0) || page==1;
         string type=items.Count.ToString("N0")+" 项";
         var node=new Entry(label,"",unknown?-1:total,type,"",CategoryIcon(label),false){
             MatchedBytes=occupied,BranchKey=id,TreeLevel=depth,Open=searching||expanded.Contains(id),Children=new List<Entry>(),
             Limit=searching?int.MaxValue:20,
-            AppIcon=!appTree?null:items.Select(e=>e.AppIcon).FirstOrDefault(i=>i!=null)
+            AppIcon=!appTree&&!windowsTab?null:items.Select(e=>e.AppIcon).FirstOrDefault(i=>i!=null)
         };
         var labels=items.OrderByDescending(e=>e.ListBytes).Select(e=>appTree?e.Type:e.Name)
             .Where(s=>s!=label).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToList();

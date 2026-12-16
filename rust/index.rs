@@ -20,6 +20,7 @@ pub struct Dir {
     pub children: Vec<usize>,
     pub range: std::ops::Range<usize>,
     pub system: bool,
+    pub boundary: bool,
 }
 impl Dir {
     pub fn new(path: String, parent: usize, system: bool) -> Self {
@@ -30,6 +31,7 @@ impl Dir {
             path,
             parent,
             system,
+            boundary: false,
             bytes: 0,
             children: vec![],
             range: 0..0,
@@ -73,20 +75,15 @@ pub struct Index {
     pub apps: Vec<inventory::App>,
     pub data: Vec<usize>,
     pub personal: Vec<usize>,
-    hidden_files: Vec<File>,
-    extra_files: std::collections::HashMap<usize, Vec<usize>>,
     pub elapsed: f64,
-    pub system: bool,
-    pub hidden: Vec<String>,
     pub allowed: Vec<u8>,
 }
 #[derive(Default)]
 pub(crate) struct Listing {
     pub record: Option<Vec<u8>>,
-    folders: Vec<(String, u64, u64)>,
+    folders: Vec<(String, u64, u64, bool)>,
     pub files: Vec<File>,
     pub issues: Vec<(String, String)>,
-    hidden: Vec<File>,
 }
 impl Listing {
     pub fn add(
@@ -101,8 +98,10 @@ impl Listing {
         if flags & 0x1400 != 0 {
             self.issues
                 .push((join(&dir.path, name), "链接或离线文件".into()));
-        } else if flags & 16 != 0 {
-            self.folders.push((name.into(), value, modified));
+        }
+        if flags & 16 != 0 {
+            self.folders
+                .push((name.into(), value, modified, flags & 0x80001400 != 0));
         } else {
             let file = File {
                 name: name.into(),
@@ -112,16 +111,7 @@ impl Listing {
                 modified,
                 flags,
             };
-            if !dir.system
-                && ((id == 0 && (BOOT_FILE.is_match(name) || name.starts_with('$')))
-                    || name.eq_ignore_ascii_case("desktop.ini")
-                    || name.eq_ignore_ascii_case("ntuser.dat")
-                    || name.to_ascii_lowercase().starts_with("ntuser.dat."))
-            {
-                self.hidden.push(file)
-            } else {
-                self.files.push(file)
-            }
+            self.files.push(file);
         }
         if let Some(raw) = self.record.as_mut() {
             crate::volume::append(raw, name, flags, value, created, modified);
@@ -149,8 +139,12 @@ pub(crate) fn read(dir: &Dir, id: usize, cache: bool) -> Listing {
             }
         };
         let Ok(name) = entry.file_name().into_string() else {
-            list.issues
-                .push((dir.path.clone(), "文件名无法解码".into()));
+            list.issues.push((
+                entry.path().display().to_string(),
+                "名称包含无法解码的字符，仅显示近似名称".into(),
+            ));
+            let label = entry.file_name().to_string_lossy().into_owned();
+            list.add(dir, id, &label, 0x80000000, 0, (0, 0));
             continue;
         };
         let m = match entry.metadata() {
@@ -158,6 +152,15 @@ pub(crate) fn read(dir: &Dir, id: usize, cache: bool) -> Listing {
             Err(e) => {
                 list.issues
                     .push((entry.path().display().to_string(), e.to_string()));
+                let directory = entry.file_type().is_ok_and(|t| t.is_dir());
+                list.add(
+                    dir,
+                    id,
+                    &name,
+                    if directory { 0x80000010 } else { 0x80000000 },
+                    0,
+                    (0, 0),
+                );
                 continue;
             }
         };
@@ -255,17 +258,21 @@ fn excluded(path: &str, local: &str, roam: &str) -> bool {
         })
 }
 impl Index {
+    pub fn protected(&self, i: usize) -> bool {
+        let f = &self.files[i];
+        self.dirs[f.dir].system
+            || f.flags & (rules::BLOCK | 2 | 0x80000000) != 0
+            || (f.dir == 0 && (BOOT_FILE.is_match(&f.name) || f.name.starts_with('$')))
+            || f.name.eq_ignore_ascii_case("desktop.ini")
+            || f.name.to_ascii_lowercase().starts_with("ntuser.dat")
+    }
     pub fn full(&self, i: usize) -> String {
         let f = &self.files[i];
         join(&self.dirs[f.dir].path, &f.name)
     }
-    pub fn scan(base: Option<&Self>, tick: impl Fn(usize) -> bool) -> Option<Self> {
+    pub fn scan(tick: impl Fn(usize) -> bool) -> Option<Self> {
         let start = Instant::now();
-        let system = base.is_some();
-        let mut s = Self {
-            system,
-            ..Self::default()
-        };
+        let mut s = Self::default();
         let local = env_path("LOCALAPPDATA");
         let roam = env_path("APPDATA");
         let user = env_path("USERPROFILE");
@@ -281,62 +288,15 @@ impl Index {
         s.dirs.push(Dir::new("C:\\".into(), 0, false));
         let mut begin = 0;
 
-        if let Some(base) = base {
-            s.files = base.files.clone();
-            s.dirs = base.dirs.clone();
-            begin = s.dirs.len();
-            // The read-only pass preserves every old ID. Protected files in
-            // ordinary directories are appended separately from their ranges.
-            for f in &base.hidden_files {
-                let mut parent = f.dir;
-                loop {
-                    s.dirs[parent].bytes += f.bytes;
-                    if parent == 0 {
-                        break;
-                    }
-                    parent = s.dirs[parent].parent;
-                }
-                s.extra_files.entry(f.dir).or_default().push(s.files.len());
-                s.files.push(f.clone());
-            }
-            let ids: std::collections::HashMap<_, _> = base
-                .dirs
-                .iter()
-                .enumerate()
-                .map(|(i, d)| (d.path.as_str(), i))
-                .collect();
-            for hidden in &base.hidden {
-                if fs::symlink_metadata(hidden)
-                    .is_ok_and(|m| m.file_attributes() & 0x1400 == 0 && m.is_dir())
-                {
-                    let parent = std::path::Path::new(hidden)
-                        .parent()
-                        .and_then(|p| p.to_str())
-                        .and_then(|p| ids.get(p))
-                        .copied()
-                        .unwrap_or(0);
-                    let id = s.dirs.len();
-                    s.dirs.push(Dir::new(hidden.clone(), parent, true));
-                    s.dirs[parent].children.push(id)
-                }
-            }
-        }
-        let mut source = if system {
-            crate::volume::Source::default()
-        } else {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                crate::volume::Source::start(&tick)
-            }))
-            .ok()
-            .flatten()
-            .unwrap_or_default()
-        };
+        let mut source = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            crate::volume::Source::start(&tick)
+        }))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
         s.method = source.method();
-        if !system {
-            s.dirs[0].reference = source.root;
-        }
+        s.dirs[0].reference = source.root;
         let mut visited = std::collections::HashSet::from([source.root]);
-        let start_dir = begin;
         let serial = source.serial_walk();
         if serial {
             s.method = "机械盘深度优先遍历".into()
@@ -367,21 +327,22 @@ impl Index {
             for (id, mut list) in batch {
                 source.remember(&s.dirs[id], &list);
                 s.skipped.append(&mut list.issues);
-                s.hidden_files.append(&mut list.hidden);
                 let offset = s.files.len();
                 s.dirs[id].bytes = list.files.iter().map(|f| f.bytes).sum();
                 s.files.append(&mut list.files);
                 s.dirs[id].range = offset..s.files.len();
-                for (name, reference, modified) in list.folders {
+                for (name, reference, modified, boundary) in list.folders {
                     let path = join(&s.dirs[id].path, &name);
                     let mut d = Dir::new(path.clone(), id, s.dirs[id].system);
+                    d.boundary = boundary;
                     if reference != 0 && !visited.insert(reference) {
                         s.skipped.push((path, "重复目录编号".into()));
-                        continue;
+                        d.boundary = true;
                     }
                     d.reference = reference;
                     d.modified = modified;
-                    d.system |= excluded(&d.lower, &local, &roam)
+                    d.system |= d.boundary
+                        || excluded(&d.lower, &local, &roam)
                         || (s.dirs[id].lower == roots[4] && SYSTEM_PACKAGE.is_match(&name))
                         || (matches!(
                             s.dirs[id].lower.as_str(),
@@ -390,10 +351,6 @@ impl Index {
                             && (name.to_lowercase().starts_with("windows")
                                 || name.eq_ignore_ascii_case("Internet Explorer")
                                 || name.eq_ignore_ascii_case("Microsoft Update Health Tools"));
-                    if d.system && !system {
-                        s.hidden.push(d.path.clone());
-                        continue;
-                    }
                     let next = s.dirs.len();
                     if !d.system {
                         if roots.contains(&s.dirs[id].lower) && !roots.contains(&d.lower) {
@@ -418,17 +375,10 @@ impl Index {
         if source.finish().is_err() {
             s.method.push_str(" · 未写入缓存")
         }
-        for i in (start_dir.max(1)..s.dirs.len()).rev() {
+        for i in (1..s.dirs.len()).rev() {
             let p = s.dirs[i].parent;
             let n = s.dirs[i].bytes;
             s.dirs[p].bytes += n;
-            if p < start_dir {
-                let mut a = p;
-                while a != 0 {
-                    a = s.dirs[a].parent;
-                    s.dirs[a].bytes += n
-                }
-            }
         }
         if !tick(s.files.len()) {
             return None;
@@ -436,61 +386,33 @@ impl Index {
         s.order = (0..s.files.len()).collect();
         s.order
             .par_sort_unstable_by_key(|&i| (std::cmp::Reverse(s.files[i].bytes), i));
-        if !system {
-            s.apps = inventory::read(&s);
-            (s.groups, s.allowed) = rules::classify(&s);
-            if !tick(s.files.len()) {
-                return None;
-            }
-            // Probe a bounded sample. Every chosen file is checked again with an exclusive handle.
-            let mut probe: Vec<_> = s
-                .allowed
-                .iter()
-                .enumerate()
-                .filter(|(_, l)| **l != 0)
-                .map(|(i, _)| i)
-                .collect();
-            probe.sort_unstable_by_key(|&i| std::cmp::Reverse(s.files[i].modified));
-            let (mut manual, mut standard) = (0, 0);
-            for i in probe {
-                let n = if s.allowed[i] == rules::MANUAL {
-                    &mut manual
-                } else {
-                    &mut standard
-                };
-                if *n >= 192 {
-                    continue;
-                }
-                *n += 1;
-                let path = s.full(i);
-                use std::os::windows::fs::OpenOptionsExt;
-                if let Err(e) = fs::OpenOptions::new()
-                    .read(true)
-                    .share_mode(7)
-                    .custom_flags(0x00200000)
-                    .open(&path)
-                {
-                    let why = match e.raw_os_error() {
-                        Some(32 | 33) => "文件被占用",
-                        Some(5) => "读取权限不足",
-                        _ => "文件已变化",
-                    };
-                    s.skipped.push((path, why.into()));
-                    if s.allowed[i] != rules::MANUAL {
-                        s.allowed[i] = 0
-                    }
-                }
-            }
+        s.apps = inventory::read(&s);
+        (s.groups, s.allowed) = rules::classify(&s);
+        if !tick(s.files.len()) {
+            return None;
+        }
+        // Verify current metadata and hard-link count for every cache candidate.
+        let refused: Vec<_> = s
+            .allowed
+            .par_iter()
+            .enumerate()
+            .filter(|&(_, v)| *v != 0)
+            .filter_map(|(i, _)| {
+                crate::clean::preflight(&s, i)
+                    .err()
+                    .map(|reason| (i, reason))
+            })
+            .collect();
+        for (i, reason) in refused {
+            s.allowed[i] = 0;
+            s.skipped.push((s.full(i), reason.into()));
         }
         s.catalog = crate::search::Catalog::build(&mut s);
         s.elapsed = start.elapsed().as_secs_f64();
         Some(s)
     }
     pub fn direct_files(&self, dir: usize) -> impl Iterator<Item = usize> + '_ {
-        self.dirs[dir]
-            .range
-            .clone()
-            .chain(self.extra_files.get(&dir).into_iter().flatten().copied())
+        self.dirs[dir].range.clone()
     }
     pub fn descendants(&self, dir: usize) -> Vec<usize> {
         let mut stack = vec![dir];

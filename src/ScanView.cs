@@ -27,9 +27,10 @@ public sealed class IndexedFile {
     public Entry Row() {
         if((Flags&FileAttributes.Directory)!=0)
             return new Entry(Name,Full,-1,"文件夹","双击进入目录。搜索合计只统计文件。",5){SearchDirectory=true};
+        if((int)Flags<0)return new Entry(Name,Full,-1,"属性未读","只能读取名称，无法确认大小和时间。",9,false){MapOnly=true,NotRead=true};
         string ext=Name.Contains(".")?Name.Substring(Name.LastIndexOf('.')+1):"";
         string detail="修改时间  "+new DateTime(Stamp,DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")+"    ·    "+Size.ToString("N0")+" 字节。";
-        return new Entry(Name,Full,Size,ext.Length>0&&ext.Length<12?ext.ToUpperInvariant():"文件",detail+(SystemArea?"系统保护范围，仅供查看。":"仅供定位，请核对文件用途。"),9,false){MapOnly=SystemArea,FileId=Id,Modified=(Stamp-621355968000000000L)/10000000L};
+        return new Entry(Name,Full,Size,ext.Length>0&&ext.Length<12?ext.ToUpperInvariant():"文件",detail+((Flags&FileAttributes.ReparsePoint)!=0?"链接占位，未跟随目标。":(Flags&FileAttributes.Offline)!=0?"离线占位，未下载。":SystemArea?"系统保护范围，仅供查看。":"仅供定位，请核对文件用途。"),9,false){MapOnly=SystemArea,FileId=Id,Modified=(Stamp-621355968000000000L)/10000000L};
     }
 }
 
@@ -38,7 +39,7 @@ public partial class Scanner {
     public readonly List<string> Unread=new List<string>();
     public readonly List<Entry> Review=new List<Entry>();
     public readonly Dictionary<string,long> SystemDirs=new Dictionary<string,long>(CI);
-    public bool SystemIndexed;
+    internal readonly HashSet<string> Unavailable=new HashSet<string>(CI);
     internal FileIndex Index {get;private set;}
     public static string ParentOf(string p) {
         if(p.Length<=3)return null;
@@ -46,10 +47,15 @@ public partial class Scanner {
     }
     public IEnumerable<Entry> MapChildren(string dir) {
         foreach(string p in Index.Directories(dir)) {
-            long a,b;
-            bool normal=Dirs.TryGetValue(p,out a);
-            SystemDirs.TryGetValue(p,out b);
-            yield return new Entry(p.Substring(p.LastIndexOf('\\')+1),p,a+b,"文件夹","双击进入下一级。地图仅供查看。",5){MapOnly=!normal};
+            long a;
+            Dirs.TryGetValue(p,out a);bool normal=!SystemDirs.ContainsKey(p);
+            FolderStats info;
+            Index.TryStats(p,out info);
+            bool missing=Unavailable.Contains(p)&&info.Files==0;
+            yield return new Entry(Path.GetFileName(p),p,missing?-1:a,"文件夹",missing?"当前权限无法列出目录内容。":"双击进入下一级。地图仅供查看。",5){
+                MapOnly=!normal,NotRead=missing,DirectoryDetail=info.Detail,
+                Modified=info.Modified==0?0:info.Modified/10000000-11644473600L
+            };
         }
         foreach(var f in Index.FilesIn(dir))yield return f.Row();
     }

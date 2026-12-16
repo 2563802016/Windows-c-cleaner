@@ -36,6 +36,54 @@ internal sealed class AppIcons {
     [DllImport("shell32.dll", CharSet=CharSet.Unicode)]
     static extern IntPtr SHGetFileInfo(IntPtr id, uint attrs, out ShellInfo info, uint size, uint flags);
 
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode,EntryPoint="SHGetFileInfoW",ExactSpelling=true)]
+    static extern IntPtr ShellFile(string path,uint attrs,out ShellInfo info,uint size,uint flags);
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    struct StockIcon {
+        public uint Size;
+        public IntPtr Icon;
+        public int Index,Resource;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=260)] public string Path;
+    }
+    [DllImport("shell32.dll")]
+    static extern int SHGetStockIconInfo(int id,uint flags,ref StockIcon info);
+    // Shell icons are shared by category or extension. USEFILEATTRIBUTES avoids
+    // opening the original file, including offline files and shortcuts.
+    readonly Dictionary<string,ImageSource> shellCache=new Dictionary<string,ImageSource>(CI);
+    internal ImageSource ShellIcon(Entry item){
+        string ext=item.Folder?"":Path.GetExtension(item.Name);
+        if(ext.Length>24||ext.IndexOfAny(Path.GetInvalidFileNameChars())>=0)ext="";
+        string key=item.WindowsGroup??(item.Folder?"<dir>":ext);
+        ImageSource image;
+        if(shellCache.TryGetValue(key,out image))return image;
+        IntPtr h=IntPtr.Zero;
+        try{
+            if(item.WindowsItem){
+                int stock;
+                switch(item.WindowsGroup){
+                    case "Windows Defender":stock=77;break;
+                    case "Windows 更新与交付优化":stock=79;break;
+                    case "安装与系统组件":stock=2;break;
+                    case "设备驱动":stock=8;break;
+                    case "日志与错误报告":stock=83;break;
+                    default:stock=22;break;
+                }
+                var si=new StockIcon{Size=(uint)Marshal.SizeOf(typeof(StockIcon))};
+                if(SHGetStockIconInfo(stock,0x100,ref si)==0)h=si.Icon;
+            }
+            if(h==IntPtr.Zero){
+                ShellInfo info;
+                if(ShellFile("item"+ext,item.Folder?16u:128u,out info,(uint)Marshal.SizeOf(typeof(ShellInfo)),0x110)!=IntPtr.Zero)h=info.Icon;
+            }
+            if(h==IntPtr.Zero)return null;
+            var bitmap=Imaging.CreateBitmapSourceFromHIcon(h,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
+            bitmap.Freeze();
+            if(shellCache.Count<512)shellCache[key]=bitmap;
+            return bitmap;
+        }catch{return null;}
+        finally{if(h!=IntPtr.Zero)DestroyIcon(h);}
+    }
+
     static string Key(string value) {
         return Regex.Replace(value ?? "", @"[\s._\-]+", "").ToLowerInvariant();
     }
@@ -155,7 +203,8 @@ internal sealed class AppIcons {
     public void ApplyToBrowser(IEnumerable<Entry> items) {
         foreach (var item in items) {
             ImageSource image;
-            if (locations.TryGetValue(item.Path, out image)) item.AppIcon = image;
+            if (!item.WindowsItem && locations.TryGetValue(item.Path, out image)) item.AppIcon = image;
+            else if(item.AppIcon==null)item.AppIcon=ShellIcon(item);
         }
     }
 

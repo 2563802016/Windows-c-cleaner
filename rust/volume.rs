@@ -14,7 +14,7 @@ use std::{
 use windows_sys::Win32::Storage::FileSystem::*;
 
 const DEVICE: &str = r"\\.\C:";
-const MAGIC: &[u8; 8] = b"CLCDB004";
+const MAGIC: &[u8; 8] = b"CLCDB005";
 const MAX_TIME: u64 = 2650467743999999999;
 fn location(elevated: bool) -> Option<PathBuf> {
     let base = env_path("LOCALAPPDATA");
@@ -263,9 +263,7 @@ fn cold(root: u64, tick: &impl Fn(usize) -> bool) -> Option<Groups> {
             return None;
         }
         for item in chunk.files() {
-            let Some(info) = item.standard_information() else {
-                continue;
-            };
+            let info = item.standard_information()?;
             let mut attrs = info.file_attributes();
             let value = if item.is_directory() {
                 attrs |= 16;
@@ -281,11 +279,9 @@ fn cold(root: u64, tick: &impl Fn(usize) -> bool) -> Option<Groups> {
             let created = stamp(info.created().unix_timestamp_nanos());
             let modified = stamp(info.modified().unix_timestamp_nanos());
             for link in item.hard_links() {
-                let Ok(name) = link.to_os_string().into_string() else {
-                    continue;
-                };
+                let name = link.to_os_string().into_string().ok()?;
                 if !valid(&name) {
-                    continue;
+                    return None;
                 }
                 let parent = link.parent_reference();
                 append(
@@ -412,6 +408,9 @@ impl Source {
         self.mft.get(&key).map(Vec::as_slice)
     }
     pub fn list(&self, dir: &Dir, id: usize) -> Listing {
+        if dir.boundary {
+            return Listing::default();
+        }
         if let Some(bytes) = self.block(dir.reference)
             && let Some(list) = unpack(bytes, dir, id)
         {
@@ -420,7 +419,8 @@ impl Source {
         read(dir, id, self.cursor.is_some())
     }
     pub fn remember(&mut self, dir: &Dir, list: &Listing) {
-        if self.cursor.is_none()
+        if dir.boundary
+            || self.cursor.is_none()
             || dir.reference == 0
             || list.issues.iter().any(|(_, why)| why != "链接或离线文件")
         {
@@ -439,7 +439,7 @@ impl Source {
             self.records = records;
             return;
         };
-        // Copy only ordinary folders actually reached by CleanC's exclusion rules.
+        // Cache only successfully listed folders. Never traverse link targets.
         records.extend(dir.reference.to_le_bytes());
         records.extend(len.to_le_bytes());
         records.extend(raw);

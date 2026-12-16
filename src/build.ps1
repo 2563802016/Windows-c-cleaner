@@ -41,6 +41,8 @@ $sources = @(
     (Join-Path $PSScriptRoot 'Models.cs'),
     (Join-Path $PSScriptRoot 'AppIcons.cs'),
     (Join-Path $PSScriptRoot 'ScanView.cs'),
+    (Join-Path $PSScriptRoot 'WindowsAreas.cs'),
+    (Join-Path $PSScriptRoot 'SpaceMap.cs'),
 
     (Join-Path $PSScriptRoot 'Features.cs'),
     (Join-Path $PSScriptRoot 'MainWindow.cs'),

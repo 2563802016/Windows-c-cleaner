@@ -24,64 +24,84 @@ public partial class MainWindowController {
     int mapRequest, offset, programMode;
     int mapSort;
     bool recursive,showSimilar;
-    CancellationTokenSource systemStop;
+
+    readonly Dictionary<int,Entry> selectedCaches=new Dictionary<int,Entry>();
+    void ResetCacheSelection(){
+        foreach(var item in selectedCaches.Values)item.Selection=false;
+        selectedCaches.Clear();
+    }
+    void EnableCaches(IEnumerable<Entry> items){
+        foreach(var row in items){
+            if(row.FileId<0||row.NotRead||row.MapOnly)continue;
+            var f=scan.Files[row.FileId];
+            if(f.Level<2||f.SystemArea)continue;
+            row.Rule=new Rule{Owner="文件检索",Root=f.Parent,Auto=f.Level==3,Kind="应用缓存",Days=7};
+            row.Rule.Files.Add(new Candidate{Source=f,Path=f.Full,Bytes=f.Size,Stamp=f.Stamp-DateTime.FromFileTimeUtc(0).Ticks});
+            row.Note="已核验的可重建缓存。删除后应用可能需要重新下载或生成。";
+            row.Selection=selectedCaches.ContainsKey(f.Id);
+        }
+    }
     List<IndexedFile> matched;
     List<Entry> mapData;
     Entry pendingReview,lastReview;
     string reviewStatus="";
     void WireFeatures(){
-        mapDelay.Tick+=(s,e)=>{mapDelay.Stop();if(page==6)Render();};
+        mapDelay.Tick+=(s,e)=>{mapDelay.Stop();if(page>=6)Render();};
         B("Level").Click+=(s,e)=>{recursive=false;search.Clear();Render();};
         B("Recursive").Click+=(s,e)=>{recursive=true;Render();};
-        B("MapOrder").Click+=(s,e)=>{mapSort=(mapSort+1)%3;Render();};
+        B("MapOrder").Click+=(s,e)=>{mapSort=search.Text.Trim().Length==0&&Find<ComboBox>("FileKind").SelectedIndex==0?(mapSort==2?1:2):(mapSort+1)%3;Render();};
         B("Similar").Click+=(s,e)=>{showSimilar=!showSimilar;Render();};
         B("Prev").Click+=(s,e)=>{offset=Math.Max(0,offset-PageSize);DisplayFiles();};
         B("Next").Click+=(s,e)=>{if(matched!=null && offset+PageSize<matched.Count)offset+=PageSize;DisplayFiles();};
-        B("Missing").Click+=(s,e)=>ShowListDialog("未读取的位置", "无法读取、离线或链接项不会自动清理。"+(scan.SystemIndexed?"":"系统区域默认排除，点击「含系统文件」可单独读取。"),scan.Unread,false);
-        B("SystemIndex").Click+=(s,e)=>LoadSystem();
+        B("Missing").Click+=(s,e)=>ShowListDialog("索引范围与未读明细","已列出系统及隐藏文件。链接只记录自身，离线文件不下载。未读目录无法统计内部文件。硬链接按路径计入逻辑大小，合计可能高于实际磁盘占用。",scan.Unread,false);
+        B("MapDepth").Click+=(s,e)=>{nested=!nested;Draw();};
+        Find<ComboBox>("FileKind").SelectionChanged+=(s,e)=>{if(page==7&&ready)Render();};
+        Find<TextBox>("PageInput").KeyDown+=(s,e)=>{
+            if(e.Key!=System.Windows.Input.Key.Enter||matched==null)return;
+            int n;
+            if(int.TryParse(Find<TextBox>("PageInput").Text,out n))offset=(Math.Max(1,Math.Min(n,(matched.Count+PageSize-1)/PageSize))-1)*PageSize;
+            DisplayFiles();e.Handled=true;
+        };
         B("Programs").Click+=(s,e)=>{programMode=0;Navigate(1,Scanner.Root);};
         B("Leftovers").Click+=(s,e)=>{programMode=1;Navigate(1,Scanner.Root);};
         B("After").Click+=(s,e)=>{if(lastReview!=null){pendingReview=lastReview;Run();}};
-    }
-    async void LoadSystem(){
-        if(!ready||scan.SystemIndexed)return;
-        CancelMapSearch();
-        previousSearch=null;
-        Lock(true);systemStop=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-        T("RefreshLabel").Text="停止";
-        T("EmptyTitle").Text="正在读取系统目录的文件名与大小";
-        T("EmptyHint").Text="只读取元数据，耗时可能超过一分钟。系统文件不可勾选。";
-        try{await Task.Run(()=>scan.IncludeSystem(systemStop.Token));}
-        catch(OperationCanceledException){}
-        catch(Exception ex){if(!stop.IsCancellationRequested)ShowInfoDialog("读取未完成",ex.Message);}
-        finally{
-            B("Refresh").IsEnabled=true;
-            systemStop.Dispose();systemStop=null;
-            T("RefreshLabel").Text="重新扫描";
-            if(Window.IsVisible){Lock(false);Drive();Navigate(6,folder);}
-        }
     }
     async void RenderMap(string q){
         CancelMapSearch();
         int request=mapRequest;
         offset=0; matched=null;
-        Show("Rows",true);Show("Map",true);Show("Busy",false);Show("Empty",false);
-        bool deep=recursive || q.Length>0;
+        Show("Rows",true);Show("Map",page==6);Show("Busy",false);Show("Empty",false);
+        bool all=page==7,cacheOnly=false;
+        ResetCacheSelection();
+        B("Clean").IsEnabled=false;
+        Show("MapLevel",!all);Show("MapDepth",!all);Show("FileKind",all);
+        if(all){
+            var kind=(ComboBoxItem)Find<ComboBox>("FileKind").SelectedItem;
+            string filter=kind==null?"":(string)kind.Tag;
+            cacheOnly=filter=="eligible";
+            if(!cacheOnly)q=(q+" "+filter).Trim();
+            if(q.Length>0)q="file: "+q;
+        }
+        bool deep=all||recursive||q.Length>0;
+        FolderStats stats;scan.Index.TryStats(folder,out stats);
+        T("ScopeTitle").Text=all?"C 盘全部文件  ·  "+stats.Files.ToString("N0")+" 项  ·  "+Entry.Format(stats.Bytes):folder;
+        T("ScopeTitle").ToolTip=folder;
+        T("ScopeNote").Text=all?"已含系统与隐藏文件  ·  支持 *.log、size:>100mb、dm:今天 和拼音":Entry.Format(stats.Bytes)+"  ·  "+stats.Detail;
+        T("ScopeNote").ToolTip=T("ScopeNote").Text;
+
         StyleSeg(B("Level"), !deep);
         StyleSeg(B("Recursive"), deep);
-        B("SystemIndex").IsEnabled=!scan.SystemIndexed;
-        B("SystemIndex").Content=scan.SystemIndexed?"已含系统":"含系统文件";
-        B("Missing").Content="未读 "+scan.Unread.Count;
-        Show("MapOrder",q.Length>0);Show("Similar",q.Length>0);
-        B("MapOrder").Content=new[]{"相关性","大小 ↓","大小 ↑"}[mapSort];
+        B("Missing").Content="未读 "+scan.Skipped+" · 链接/离线 "+scan.Links;
+        Show("MapOrder",deep);Show("Similar",q.Length>0);
+        B("MapOrder").Content=q.Length==0?(mapSort==2?"大小 ↑":"大小 ↓"):new[]{"相关性","大小 ↓","大小 ↑"}[mapSort];
         B("Similar").Content=showSimilar?"相似 ✓":"含相似";
-        Show("Prev",deep);Show("Next",deep);Show("PageNo",deep);
+        Show("Prev",deep);Show("Next",deep);Show("PageNo",deep);Show("PageInput",deep);
         B("Prev").IsEnabled=B("Next").IsEnabled=false;
-        T("Heading").Text=folder;T("Heading").ToolTip=folder;
+        T("Heading").Text=all?"C 盘文件":"空间地图";T("Heading").ToolTip=folder;
         T("CountText").Text="索引中…";
         T("PageNo").Text="";
-        if(mapData!=children){
-            mapData=children;
+        if(page==6&&mapData!=children){
+            mapLevels.Clear();mapData=children;
             Draw();
         }
         if(deep){
@@ -92,7 +112,14 @@ public partial class MainWindowController {
             rows.ItemsSource=null;
             B("ExportBtn").IsEnabled=false;
             try {
-                var result=await Task.Run(()=>index.Search(selectedFolder,q,sort,similar,source.Token));
+                var result=await Task.Run(()=>{
+                    var found=index.Search(selectedFolder,q,sort,similar,source.Token);
+                    if(cacheOnly){
+                        found.Files.RemoveAll(f=>f.Level<2||f.SystemArea);
+                        found.Bytes=found.Files.Sum(f=>f.Size);
+                    }
+                    return found;
+                });
                 if(request!=mapRequest)return;
                 previousSearch=result;
                 matched=result.Files;
@@ -108,12 +135,13 @@ public partial class MainWindowController {
         DisplayFiles();
     }
     void DisplayFiles(){
-        if(!ready||page!=6)return;
+        if(!ready||page<6)return;
         int n=matched==null?children.Count:matched.Count;
         view=matched==null?children:matched.Skip(offset).Take(PageSize).Select(f=>f.Row()).ToList();
+        EnableCaches(view);
         appIcons.ApplyToBrowser(view);
         T("CountText").Text=n.ToString("N0")+" 项";
-        T("PageNo").Text=(n==0?0:1+offset/PageSize)+" / "+((n+PageSize-1)/PageSize);
+        Find<TextBox>("PageInput").Text=(n==0?0:1+offset/PageSize).ToString();T("PageNo").Text="/ "+((n+PageSize-1)/PageSize);
         B("Prev").IsEnabled=offset>0;B("Next").IsEnabled=offset+PageSize<n;
         double max=view.Count==0?1:Math.Max(1,view.Max(x=>x.Size));
         foreach(var x in view)x.Bar=x.Size<=0?0:Math.Max(2,96*x.Size/max);
@@ -122,8 +150,8 @@ public partial class MainWindowController {
         Show("Empty",n==0);
         T("EmptyTitle").Text=n==0?"未找到文件":"";
         T("EmptyHint").Text="检查关键词，或返回上一级";
-        long sum=matched==null?children.Sum(x=>x.Size):previousSearch.Bytes;
-        T("Hint").Text=(matched==null?"本层合计 ":"文件合计 ")+Entry.Format(sum)+" · 色块表示本层，双击目录进入，搜索包含子目录。";
+        long sum=matched==null?children.Sum(x=>Math.Max(0,x.Size)):previousSearch.Bytes;
+        T("Hint").Text=page==7?"匹配 "+Entry.Format(sum)+" · 每页 250 项，输入页码后按 Enter 跳转。":(matched==null?"本层合计 ":"文件合计 ")+Entry.Format(sum)+" · 逻辑大小，硬链接按路径计。点击色块进入。";
         UpdateSelectionSummary();
     }
     void StyleSeg(Button b, bool active){

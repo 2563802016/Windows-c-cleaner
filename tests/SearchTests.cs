@@ -135,19 +135,15 @@ class SearchTests {
                 throw new Exception("Active cancellation ignored");
             }catch(OperationCanceledException){}
         }
-        if(args.Contains("--system")){
-            int before=scan.Files.Count;
-            var original=scan.Index;
-            scan.IncludeSystem(CancellationToken.None);
-            Check(scan.SystemIndexed && scan.Index!=original && scan.Files.Count>before,"System index missing");
-            Check(scan.Files.Skip(before).All(f=>f.SystemArea && f.Level==0),"System candidates");
-            Check(scan.Index.Below(Scanner.Root).Distinct().Count()==scan.Files.Count,"System index scope");
-            Compare(scan,Scanner.Root,"desktop.ini",false);
-            var system=scan.Index.Search(Scanner.Root,@"windows\system32",0,false,CancellationToken.None);
-            Check(system.Files.Any(f=>f.Full.Equals(@"C:\Windows\System32",StringComparison.OrdinalIgnoreCase)),"folder path match");
-            Check(scan.SystemDirs[Scanner.Root]==scan.Files.Skip(before).Sum(f=>f.Size),"System totals");
-            Console.WriteLine("PASS read-only system extension, +{0} files",scan.Files.Count-before);
-        }
+        FolderStats stats;
+        Check(scan.Index.TryStats(Scanner.Root,out stats)&&stats.Files==scan.Files.Count&&stats.Directories==scan.Dirs.Count-1&&stats.Bytes==scan.Files.Sum(f=>f.Size),"whole drive counts");
+        Check(scan.Files.Where(f=>f.SystemArea).All(f=>f.Level==0),"System candidates");
+        Check(scan.Files.All(f=>f.Level!=1),"Manual deletion disabled");
+        Check(scan.Index.Below(Scanner.Root).Distinct().Count()==scan.Files.Count,"System index scope");
+        var system=scan.Index.Search(Scanner.Root,@"windows\system32",0,false,CancellationToken.None);
+        Check(system.Files.Any(f=>f.Full.Equals(@"C:\Windows\System32",StringComparison.OrdinalIgnoreCase)),"folder path match");
+        Check(scan.WindowsAreas.Count>0&&scan.WindowsAreas.All(row=>!row.PathSelectable&&row.IsProtected),"Windows inventory read only");
+        Console.WriteLine("PASS {0} areas, {1} protected files, {2} unread/links",scan.WindowsAreas.Count,scan.Files.Count(f=>f.SystemArea),scan.Unread.Count);
         var snapshot=scan.Index.Handle;
         scan.Dispose();
         Check(snapshot.IsClosed && scan.Snapshot.IsClosed,"Snapshot not released");

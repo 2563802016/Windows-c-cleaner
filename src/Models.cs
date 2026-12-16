@@ -110,7 +110,9 @@ public class Entry : INotifyPropertyChanged {
 
     public List<IndexedFile> Evidence;
     public string SearchTerms;
-    internal bool SearchDirectory;
+    internal bool SearchDirectory,NotRead;
+    internal string DirectoryDetail,WindowsGroup;
+    public bool WindowsItem {get{return WindowsGroup!=null;}}
     internal int FileId=-1;
     internal long Modified;
     public bool Matches(string query){
@@ -140,6 +142,8 @@ public class Entry : INotifyPropertyChanged {
                 long selectedSize=SummaryParts.Where(e=>e.Chosen).Sum(e=>e.Size);
                 return (selectedSize>0?"已选 "+Format(selectedSize)+"  ·  ":"")+"可勾选 "+Format(SummaryParts.Sum(e=>e.Size))+"  ·  "+Note;
             }
+            if(NotRead)return "未能读取  ·  "+Path;
+            if(DirectoryDetail!=null)return DirectoryDetail+"  ·  "+Path;
             if(!Group)return Evidence!=null ? Evidence.Count+" 个匹配文件 · "+Path : CanManual?ManualCount.ToString("N0")+" 个文件 · "+Path:Path;
             if(Sources.Count==1 && Parts.Count>0)return "可勾选 "+Format(Parts.Sum(x=>x.Size))+" · "+Path;
             if(IsProtected)return "个人或系统数据 · 仅供查看";
@@ -165,17 +169,20 @@ public class Entry : INotifyPropertyChanged {
         set { if (Math.Abs(bar - value) > 0.01) { bar = value; Notify("Bar"); } }
     }
 
-    public string Display { get { if(MoreFor!=null)return "";if(SearchDirectory||(IsBranch && Size<0))return "—";return External ? (Size<0?"未登记":"约 "+Format(Size)) : Size < 0 ? "受保护" : Format(Size); } }
+    public string Display { get { if(NotRead)return "未读";if(MoreFor!=null)return "";if(SearchDirectory||(IsBranch && Size<0))return "—";return External ? (Size<0?"未登记":"约 "+Format(Size)) : Size < 0 ? "受保护" : Format(Size); } }
     public bool CanClean { get { return Rule != null && !IsProtected; } }
-    public bool HasFolder { get { return Folder && !MapOnly; } }
+    public bool HasFolder { get { return Folder && !NotRead; } }
     public bool CanLocate { get { return !Group && Type != "商店应用" && !string.IsNullOrEmpty(Path); } }
     public bool HasSettings { get { return Installed; } }
     public bool Locked { get { return !IsBranch && !Selectable && !CanManual; } }
-    public bool IsFile { get { return !Folder && !CanClean && !Installed && !IsProtected; } }
+    public bool IsFile { get { return FileId>=0||(!Folder && !CanClean && !Installed && !IsProtected); } }
 
     public string Advice {
         get {
+            if(NotRead)return "权限受限";
+            if(WindowsItem)return "系统管理";
             if(SearchDirectory)return "双击进入";
+            if(FileId>=0)return CanClean?"可选缓存":MapOnly?"系统只读":"只读";
             if(MoreFor!=null)return "显示更多";
             if(IsBranch)return Open?"收起":"展开";
             if (Group && Selectable)return Parts.All(x=>x.Rule.Auto)?"推荐清理":"可选清理";

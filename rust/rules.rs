@@ -555,7 +555,48 @@ impl Roots {
             .unwrap_or_else(|| name.to_owned())
     }
 }
+// Evidence can describe many locations. Only verified disposable payloads
+// cross the authorization boundary. In particular a Temp path, a file name or
+// a recommendation from the detection pass cannot on its own grant deletion.
 pub fn classify(idx: &Index) -> (Vec<Group>, Vec<u8>) {
+    let (mut groups, detected) = detect(idx);
+    let mut allowed = vec![0; idx.files.len()];
+    let now = now();
+    let local = env_path("LOCALAPPDATA");
+    let roam = env_path("APPDATA");
+    for group in &mut groups {
+        if !group.protected && group.kind == CACHE && !group.temp {
+            for &i in &group.files {
+                let f = &idx.files[i];
+                let path = &idx.dirs[f.dir].lower;
+                if !matches!(detected[i], OPTIONAL | AUTO)
+                    || idx.protected(i)
+                    || f.created == 0
+                    || f.modified == 0
+                    || f.modified.max(f.created) > now - 7 * DAY
+                    || !(under(path, &local) || under(path, &roam))
+                {
+                    continue;
+                }
+                let name = f.name.as_ref();
+                let gpu = re!(r"\\(?:d3dscache|dxcache|glcache|vkcache)$").is_match(path)
+                    && re!(r"^[a-f0-9-]{8,80}\.(?:dxcache|glcache|nvph|vkcache|bin)$")
+                        .is_match(name);
+                let firefox =
+                    path.ends_with(r"\cache2\entries") && re!(r"^[a-f0-9]{40}$").is_match(name);
+                let web=re!(r"\\(?:cache(?:\\cache_data)?|code cache\\(?:js|wasm)|gpucache|shadercache|grshadercache|graphitedawncache)$").is_match(path)
+                    && re!(r"^(?:f_[a-f0-9]{6,8}|[a-f0-9]{16}_[0-9]+|[a-f0-9]{16}_s)$").is_match(name);
+                if gpu || firefox || web {
+                    allowed[i] = detected[i]
+                }
+            }
+        }
+        group.protected = group.files.iter().all(|&i| allowed[i] == 0);
+    }
+    (groups, allowed)
+}
+
+fn detect(idx: &Index) -> (Vec<Group>, Vec<u8>) {
     let roots = Roots::new(idx);
     let now = now();
     let older = older_versions(idx);
@@ -953,7 +994,7 @@ mod tests {
                 &["000001.log", "CURRENT", "000002.ldb"],
             ),
         ]);
-        let (groups, levels) = classify(&idx);
+        let (groups, levels) = detect(&idx);
         assert_eq!(
             levels,
             [OPTIONAL, OPTIONAL, 0, 0, 0, OPTIONAL, 0, 0, 0, 0, 0, 0, 0]
@@ -975,9 +1016,30 @@ mod tests {
         idx.files[2].created = now();
         idx.files[4].flags = 1;
         assert_eq!(
-            classify(&idx).1,
+            detect(&idx).1,
             [AUTO, OPTIONAL, OPTIONAL, OPTIONAL, 0, 0, 0, MANUAL]
         );
+    }
+    #[test]
+    fn only_old_regenerable_payloads_are_authorized() {
+        let mut idx = fixture(&[
+            (
+                r"Example\Cache",
+                &[
+                    "index", "data_0", "f_000001", "f_000002", "f_000003", "test.txt",
+                ],
+            ),
+            (r"Temp", &["install.exe", "loose.tmp", "test.docx"]),
+            (r"Example\logs", &["old.log"]),
+            (r"Windows\Installer", &["f_000004"]),
+        ]);
+        idx.files[3].modified = now();
+        idx.files[4].flags = 0x400;
+        let (_, levels) = classify(&idx);
+        assert_eq!(levels[2], OPTIONAL);
+        assert!(levels.iter().enumerate().all(|(i, &n)| i == 2 || n == 0));
+        idx.dirs[idx.files[2].dir].system = true;
+        assert!(classify(&idx).1.iter().all(|&n| n == 0));
     }
     #[test]
     fn verified_cache_uses_layout_and_evidence() {
@@ -997,7 +1059,7 @@ mod tests {
             ),
         ]);
         assert_eq!(
-            classify(&idx).1,
+            detect(&idx).1,
             [
                 OPTIONAL, OPTIONAL, OPTIONAL, MANUAL, OPTIONAL, OPTIONAL, OPTIONAL, MANUAL, 0,
                 OPTIONAL, 0
@@ -1040,7 +1102,7 @@ mod tests {
             ),
             (r"未知软件\Logs", &["client.xlog"]),
         ]);
-        let (groups, levels) = classify(&idx);
+        let (groups, levels) = detect(&idx);
         assert!(groups.iter().any(|g| g.protected && g.kind == "游戏存档"));
         assert_eq!(&levels[..7], &[0; 7]);
         assert_eq!(&levels[7..], &[OPTIONAL; 8]);
@@ -1077,7 +1139,7 @@ mod tests {
                 (r"ExampleMessenger\Other\Cache", &["test.cache"]),
             ],
         );
-        let (groups, levels) = classify(&idx);
+        let (groups, levels) = detect(&idx);
         let f = groups
             .iter()
             .find(|g| g.owner == "飞书" && g.kind == LOG)
@@ -1132,7 +1194,7 @@ mod tests {
                 (r".AnotherTool\caches", &["download.bin"]),
             ],
         );
-        let (groups, levels) = classify(&idx);
+        let (groups, levels) = detect(&idx);
         let g = groups.iter().find(|g| g.kind == GRADLE).unwrap();
         assert_eq!(g.owner, "Gradle");
         assert!(g.keywords.contains("Android Studio"));
@@ -1163,7 +1225,7 @@ mod tests {
                 (r"Example\Components\Data", &["process.dmp"]),
             ],
         );
-        let groups = classify(&idx).0;
+        let groups = detect(&idx).0;
         for owner in ["Maker First", "Maker Second", "Example"] {
             assert!(groups.iter().any(|g| g.owner == owner), "{owner}")
         }
@@ -1196,7 +1258,7 @@ mod tests {
             registry: 2,
             ..Default::default()
         });
-        let (groups, levels) = classify(&idx);
+        let (groups, levels) = detect(&idx);
         let ids = |owner: &str| {
             groups
                 .iter()
@@ -1226,7 +1288,7 @@ mod tests {
                 ],
             )],
         );
-        let (groups, levels) = classify(&idx);
+        let (groups, levels) = detect(&idx);
         let audit = groups.iter().find(|g| g.kind == "日志待核对").unwrap();
         assert_eq!(audit.files, [0, 1]);
         assert_eq!(levels, [MANUAL, 0, 0, 0, 0, 0]);
@@ -1243,7 +1305,7 @@ mod tests {
             (r"AnotherPortable", &["AmbiguousAgent.exe"]),
             (r"AnotherPortable\Cache", &["test.cache"]),
         ]);
-        let groups = classify(&idx).0;
+        let groups = detect(&idx).0;
         assert!(
             groups
                 .iter()

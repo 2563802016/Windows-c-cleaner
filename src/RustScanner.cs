@@ -102,10 +102,7 @@ public partial class Scanner : IDisposable {
         int n=reader.ReadInt32();
         var files=new List<IndexedFile>(n);
         for(int i=0;i<n;i++)files.Add(Files[reader.ReadInt32()]);
-        string note=locked?"受保护的内容，仅供核对。":temp?"包含全部子目录，不限文件类型和天数。仅过期规则匹配的文件默认勾选，全选前请保存工作并关闭安装程序。":
-            kind=="日志待核对"?"日志目录下的非标准文件，仅部分可手动核对。无法确认用途时请保留。":
-            kind=="构建缓存"?"Gradle 共享构建缓存，可能被多个项目使用。关闭开发工具和构建进程后核对，删除后可能需要联网重新下载。":
-            kind=="诊断日志"?"仅匹配诊断日志文件。请先关闭软件，排查故障时建议保留。":"仅选择通过规则核验的文件，清理前请关闭相关软件并核对文件。";
+        string note=locked?"仅供查看。未确认可以安全重建，已锁定。":"只允许选择已核验且超过 7 天的可重建缓存。清理后应用可能需要重新下载或生成缓存。";
         var row=new Entry(owner,path,files.Sum(f=>f.Size),kind,note,locked?8:6){
             OwnerLabel=owner,AuditOnly=!locked,IsProtected=locked,Evidence=files};
         string keyword=kind=="诊断日志"?"日志":kind=="应用缓存"?"缓存":kind;
@@ -113,7 +110,6 @@ public partial class Scanner : IDisposable {
         if(kind=="诊断日志"||n<128)row.SearchTerms+=" "+string.Join(" ",files.Select(f=>f.Name));
         CacheAudit.Add(row);sources.Add(row);
         if(locked)return;
-        foreach(var f in files)if(f.Level!=0)Register(row,f);
         foreach(var batch in files.Where(f=>f.Level>=2).GroupBy(f=>f.Level)){
             var r=new Rule{Owner=owner,Name=owner+" · "+kind,Root=path,Kind=kind,Why=note,Auto=batch.Key==3,Style=1,
                 Days=batch.Key==3?7:0,TempTree=temp&&batch.Key==3};
@@ -126,12 +122,11 @@ public partial class Scanner : IDisposable {
         }
     }
 
-    void LoadSnapshot(CancellationToken token,bool system){
+    void LoadSnapshot(CancellationToken token){
         string[] paths=null,names=null;
+        FolderStats[] totals=null;
+        var missed=new HashSet<string>(CI);
         int nextDir=0,expected=0;
-        var extra=new List<IndexedFile>();
-        var missing=new List<string>();
-        var sizes=new Dictionary<string,long>(CI);
         Exception failure=null;
         Native.Emit receive=(ptr,length)=>{
             try{
@@ -142,26 +137,29 @@ public partial class Scanner : IDisposable {
                         int tag=r.ReadInt32();
                         switch(tag){
                             case 1:
-                                paths=new string[r.ReadInt32()];expected=r.ReadInt32();names=new string[expected];
-                                if(!system)Files.Capacity=expected;
+                                paths=new string[r.ReadInt32()];totals=new FolderStats[paths.Length];expected=r.ReadInt32();names=new string[expected];
+                                Files.Capacity=expected;
                                 break;
                             case 2:{
                                 string path=ReadText(r);long total=r.ReadInt64();
                                 paths[nextDir]=path;bool hidden=r.ReadInt32()!=0;
-                                int parent=r.ReadInt32(),page=r.ReadInt32();
-                                if(system){long orig;Dirs.TryGetValue(path,out orig);if(hidden||total!=orig)sizes[path]=total-orig;}
-                                else{
-                                    Dirs[path]=total;
-                                    if(page!=0)AddDirectorySummary(page,path,paths[parent],total);
-                                }
+                                int parent=r.ReadInt32();
+                                totals[nextDir]=new FolderStats{Files=r.ReadInt32(),Directories=r.ReadInt32(),Bytes=total,Modified=r.ReadInt64()};
+                                int page=r.ReadInt32();
+                                Dirs[path]=total;
+                                if(hidden)SystemDirs[path]=total;
+                                if(page!=0)AddDirectorySummary(page,path,paths[parent],total);
                                 nextDir++;break;
                             }
                             case 3:{
                                 int dir=r.ReadInt32(),key=r.ReadInt32();
                                 if(names[key]==null)names[key]=ReadText(r);
-                                var file=new IndexedFile(Files.Count+extra.Count,paths[dir],names[key],r.ReadInt64(),r.ReadInt64(),r.ReadInt64(),(FileAttributes)r.ReadInt32(),system,(byte)r.ReadInt32());
+                                long bytes=r.ReadInt64(),created=r.ReadInt64(),stamp=r.ReadInt64();
+                                var flags=(FileAttributes)r.ReadInt32();
+                                byte level=(byte)r.ReadInt32();
+                                bool locked=r.ReadInt32()!=0;
+                                var file=new IndexedFile(Files.Count,paths[dir],names[key],bytes,created,stamp,flags,locked,level);
                                 bool large=r.ReadInt32()!=0;
-                                if(system){extra.Add(file);break;}
                                 Files.Add(file);
                                 if(large){
                                     var entry=file.Row();entry.Note=Guide(entry.Path,false);Pages[3].Add(entry);
@@ -172,14 +170,14 @@ public partial class Scanner : IDisposable {
                             }
                             case 4:{
                                 string path=ReadText(r),reason=ReadText(r);
-                                if(system){missing.Add(path+"    "+reason);break;}
+                                missed.Add(path);
                                 Unread.Add(path+"    "+reason);
                                 if(reason=="链接或离线文件")Links++;else{Skipped++;Issue(path,-1,reason);}
                                 break;
                             }
                             case 5:ReadGroup(r,paths);break;
                             case 6:ReadApp(r);break;
-                            case 7:EngineMilliseconds=r.ReadInt64();ScanMethod=(system?ScanMethod+" + 系统区 ":"")+ReadText(r);break;
+                            case 7:EngineMilliseconds=r.ReadInt64();ScanMethod=ReadText(r);break;
                             case 8:owners[ReadText(r)]=ReadText(r);break;
                             case 9:{
                                 string path=paths[r.ReadInt32()];
@@ -199,30 +197,26 @@ public partial class Scanner : IDisposable {
                 return 1;
             }catch(Exception ex){failure=ex;return 0;}
         };
-        var snapshot=new Snapshot(Native.Scan(system?Snapshot:new Snapshot(IntPtr.Zero),
-            n=>{if(!system)Count=n;return token.IsCancellationRequested?0:1;},receive));
+        var snapshot=new Snapshot(Native.Scan(
+            n=>{Count=n;return token.IsCancellationRequested?0:1;},receive));
         if(token.IsCancellationRequested || failure!=null){
             snapshot.Dispose();
             token.ThrowIfCancellationRequested();
             throw failure;
         }
-        if(snapshot.IsInvalid||paths==null||paths.Length!=nextDir||Files.Count+extra.Count!=expected)
+        if(snapshot.IsInvalid||paths==null||paths.Length!=nextDir||Files.Count!=expected)
             throw new InvalidDataException("Rust 引擎未返回完整索引");
-        if(system){
-            Files.AddRange(extra);Unread.AddRange(missing);
-            foreach(var p in sizes)SystemDirs[p.Key]=p.Value;
-            SystemIndexed=true;
-        }else Snapshot=snapshot;
-        Index=new FileIndex(snapshot,paths,Files);
-    }
-    public void IncludeSystem(CancellationToken token){
-        if(!SystemIndexed)LoadSnapshot(token,true);
+        Snapshot=snapshot;
+        Count=Files.Count;
+        Index=new FileIndex(snapshot,paths,Files){Totals=totals};
+        Unavailable.UnionWith(missed);
+        BuildWindowsAreas();
     }
     public void Scan(CancellationToken token){
         Current="正在只读分析 C 盘空间";
-        LoadSnapshot(token,false);
+        LoadSnapshot(token);
         Review.Sort((a,b)=>b.Size.CompareTo(a.Size));
-        foreach(var batch in CacheAudit.GroupBy(x=>x.Name+"|"+x.Type,CI)){
+        foreach(var batch in CacheAudit.GroupBy(x=>x.Name+"|"+x.Type+"|"+x.IsProtected,CI)){
             var dirs=batch.OrderByDescending(x=>x.Size).ToList();
             var main=dirs[0];
             Groups.Add(new Entry(main.Name,main.Path,dirs.Sum(d=>d.Size),main.Type,main.Note,main.IsProtected?8:6,false){
@@ -234,7 +228,7 @@ public partial class Scanner : IDisposable {
         CacheAudit.Sort((a,b)=>b.Size.CompareTo(a.Size));
     }
     public List<Entry> Browse(string dir){
-        return MapChildren(dir).Where(e=>!e.MapOnly && (e.Folder?Directory.Exists(e.Path):File.Exists(e.Path))).OrderByDescending(e=>e.Size).ToList();
+        return MapChildren(dir).OrderByDescending(e=>e.Size).ToList();
     }
 }
 

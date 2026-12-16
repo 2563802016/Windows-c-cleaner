@@ -5,7 +5,7 @@ $fx=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'
 $src=Join-Path (Split-Path -Parent $PSScriptRoot) 'src'
 $exe=Join-Path $PSScriptRoot ("SearchTests-{0}.exe" -f [Guid]::NewGuid().ToString('N'))
 $refs='WindowsBase','PresentationCore','PresentationFramework' | ForEach-Object { "/r:$fx\WPF\$_.dll" }
-$sources='Icons','Models','RustBridge','RustScanner','Selection','ScanView' |
+$sources='Icons','Models','RustBridge','RustScanner','Selection','ScanView','WindowsAreas' |
     ForEach-Object { Join-Path $src "$_.cs" }
 $dll=& (Join-Path $src 'build-engine.ps1')
 try {

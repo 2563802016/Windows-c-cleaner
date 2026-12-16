@@ -566,12 +566,12 @@
         </StackPanel>
 
         <!-- Grouped Sidebar Navigation -->
-        <StackPanel Margin="10,2,10,0">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="10,2,10,0">
           <TextBlock Text="空间清理" FontSize="11" FontWeight="SemiBold" Foreground="#86868B" Margin="10,0,0,6"/>
           <StackPanel Name="NavGroup1"/>
           <TextBlock Text="磁盘透视" FontSize="11" FontWeight="SemiBold" Foreground="#86868B" Margin="10,16,0,6"/>
           <StackPanel Name="NavGroup2"/>
-        </StackPanel>
+        </StackPanel></ScrollViewer>
       </DockPanel>
     </Border>
 
@@ -645,7 +645,7 @@
       </Border>
 
       <!-- APPLE SYSTEM SETTINGS -> STORAGE SUMMARY CARD -->
-      <Border Grid.Row="1" Margin="20,14,20,10" Background="#F5F5F7" CornerRadius="11" Padding="18,13">
+      <Border Name="DriveCard" Grid.Row="1" Margin="20,14,20,10" Background="#F5F5F7" CornerRadius="11" Padding="18,13">
         <StackPanel>
           <DockPanel Margin="0,0,0,9">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -712,34 +712,58 @@
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
           <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
+        <Border Grid.Row="0" Name="ScopeBar" Background="#F3F7F6" CornerRadius="10" Margin="20,12,20,10" Padding="12,9" Visibility="Collapsed">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Name="Missing" Content="未读明细" Style="{StaticResource MiniBtn}"/>
+            <Button DockPanel.Dock="Right" Name="MapDepth" Content="双层地图" Style="{StaticResource MiniBtn}" Margin="0,0,6,0"/>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Name="ScopeTitle" FontSize="13" FontWeight="SemiBold" Foreground="#145447" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Name="ScopeNote" Margin="0,3,0,0" FontSize="11.5" Foreground="#536763" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </DockPanel>
+        </Border>
         <!-- Clean Apple Map Tools Bar -->
-        <DockPanel Name="MapTools" Grid.Row="0" Margin="20,2,20,8" Visibility="Collapsed">
+        <DockPanel Name="MapTools" Grid.Row="1" Margin="20,2,20,8" Visibility="Collapsed">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
             <Button Name="Prev" Content="上一页" Style="{StaticResource MiniBtn}"/>
-            <TextBlock Name="PageNo" Margin="10,0" VerticalAlignment="Center" FontSize="12" Foreground="#6E6E73"/>
+            <TextBox Name="PageInput" Width="45" VerticalContentAlignment="Center" TextAlignment="Center" BorderBrush="#D8DEDD" Margin="6,0,0,0" ToolTip="输入页码后按 Enter 跳转"/>
+            <TextBlock Name="PageNo" Margin="4,0,6,0" VerticalAlignment="Center" FontSize="12" Foreground="#6E6E73"/>
             <Button Name="Next" Content="下一页" Style="{StaticResource MiniBtn}"/>
           </StackPanel>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Border Background="#EFEFF4" CornerRadius="8" Padding="2.5" Margin="0,0,10,0">
+            <Border Name="MapLevel" Background="#EFEFF4" CornerRadius="8" Padding="2.5" Margin="0,0,10,0">
               <StackPanel Orientation="Horizontal">
                 <Button Name="Level" Content="本层" Style="{StaticResource SegBtn}"/>
                 <Button Name="Recursive" Content="全部文件" Style="{StaticResource SegBtn}"/>
               </StackPanel>
             </Border>
-            <Button Name="SystemIndex" Content="含系统文件" Style="{StaticResource MiniBtn}" Margin="0,0,6,0"/>
+            <ComboBox Name="FileKind" Width="115" Margin="0,0,8,0" VerticalContentAlignment="Center" SelectedIndex="0">
+              <ComboBoxItem Content="全部文件" Tag=""/>
+              <ComboBoxItem Content="可清理缓存" Tag="eligible"/>
+              <ComboBoxItem Content="图片" Tag="type:image"/>
+              <ComboBoxItem Content="文档" Tag="type:document"/>
+              <ComboBoxItem Content="视频" Tag="type:video"/>
+              <ComboBoxItem Content="音频" Tag="type:audio"/>
+              <ComboBoxItem Content="压缩包" Tag="type:archive"/>
+              <ComboBoxItem Content="程序" Tag="type:app"/>
+              <ComboBoxItem Content="代码" Tag="type:code"/>
+              <ComboBoxItem Content="超过 100 MB" Tag="size:>100mb"/>
+              <ComboBoxItem Content="最近 7 天" Tag="dm:7d"/>
+            </ComboBox>
             <Button Name="MapOrder" Content="相关性" Style="{StaticResource MiniBtn}" Margin="0,0,6,0" ToolTip="切换相关性、大小降序和大小升序"/>
             <Button Name="Similar" Content="含相似" Style="{StaticResource MiniBtn}" Margin="0,0,6,0" ToolTip="默认没有直接命中时显示相似结果，点击可同时显示"/>
-            <Button Name="Missing" Content="未读明细" Style="{StaticResource MiniBtn}"/>
+
           </StackPanel>
         </DockPanel>
 
-        <Canvas Name="Map" Grid.Row="1" Height="156" Background="#FFFFFF" ClipToBounds="True" Margin="20,0,20,8" Visibility="Collapsed"/>
+        <Canvas Name="Map" Grid.Row="2" Height="258" Background="#FFFFFF" ClipToBounds="True" Margin="20,0,20,8" Visibility="Collapsed"/>
 
         <!-- MAIN LISTBOX -->
-        <ListBox Name="Rows" Grid.Row="2" Margin="16,0" BorderThickness="0" Background="Transparent"
+        <ListBox Name="Rows" Grid.Row="3" Margin="16,0" BorderThickness="0" Background="Transparent"
                  FocusVisualStyle="{x:Null}"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  VirtualizingPanel.VirtualizationMode="Recycling"
@@ -907,7 +931,7 @@
         </ListBox>
 
         <!-- EMPTY / SCANNING OVERLAY -->
-        <StackPanel Name="Empty" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="560">
+        <StackPanel Name="Empty" Grid.Row="3" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="560">
           <Border Width="48" Height="48" CornerRadius="13" Background="#E8F8F0" HorizontalAlignment="Center" Margin="0,0,0,12">
             <Path Name="EmptyIcon" Width="21" Height="21" Stretch="Uniform" Stroke="#059669" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" HorizontalAlignment="Center"/>
           </Border>
