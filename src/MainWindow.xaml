@@ -825,14 +825,31 @@
           </StackPanel>
         </StackPanel>
 
-        <!-- Sidebar Bottom Security Status -->
-        <StackPanel DockPanel.Dock="Bottom" Margin="14,8,14,16">
-          <Border Height="1" Background="#E5E5EA" Margin="0,0,0,12"/>
-          <StackPanel Orientation="Horizontal" Margin="2,0,0,4">
+        <!-- Sidebar Bottom Feedback, Update & Security Status -->
+        <StackPanel DockPanel.Dock="Bottom" Margin="10,6,10,16">
+          <Border Height="1" Background="#E5E5EA" Margin="4,0,4,10"/>
+          <Button Name="UpdateBtn" Style="{StaticResource NavBtn}" Margin="0,0,0,2" ToolTip="检查并下载局内版本更新">
+            <DockPanel LastChildFill="True">
+              <Border DockPanel.Dock="Right" Name="UpdateBadge" Background="#EFEFF4" CornerRadius="5" Padding="6,1.5" Visibility="Visible" VerticalAlignment="Center">
+                <TextBlock Name="UpdateBadgeText" Text="v1.0.0" FontSize="10" FontWeight="SemiBold" Foreground="#6E6E73"/>
+              </Border>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Path Name="UpdateIcon" Width="14" Height="14" Stretch="Uniform" Stroke="#059669" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                <TextBlock Name="UpdateBtnLabel" Text="检查更新" FontSize="13" Foreground="#1D1D1F" VerticalAlignment="Center"/>
+              </StackPanel>
+            </DockPanel>
+          </Button>
+          <Button Name="FeedbackBtn" Style="{StaticResource NavBtn}" Margin="0,0,0,10" ToolTip="提交问题反馈或查询工单处理进度">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Path Name="FeedbackIcon" Width="14" Height="14" Stretch="Uniform" Stroke="#059669" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Margin="0,0,9,0" VerticalAlignment="Center"/>
+              <TextBlock Text="意见反馈" FontSize="13" Foreground="#1D1D1F" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <StackPanel Orientation="Horizontal" Margin="6,0,4,4">
             <Ellipse Name="StatusDot" Width="7" Height="7" Fill="#10B981" Margin="0,0,7,0" VerticalAlignment="Center"/>
             <TextBlock Name="SidebarShieldText" Text="安全只读扫描已就绪" FontSize="11.5" FontWeight="SemiBold" Foreground="#1D1D1F"/>
           </StackPanel>
-          <TextBlock Name="Status" Text="准备分析 C 盘空间" TextWrapping="Wrap" FontSize="11" LineHeight="15.5" Foreground="#86868B" Margin="14,0,0,0"/>
+          <TextBlock Name="Status" Text="准备分析 C 盘空间" TextWrapping="Wrap" FontSize="11" LineHeight="15.5" Foreground="#86868B" Margin="18,0,4,0"/>
         </StackPanel>
 
         <!-- Grouped Sidebar Navigation -->

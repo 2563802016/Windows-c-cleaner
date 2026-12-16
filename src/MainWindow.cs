@@ -132,6 +132,8 @@ public partial class MainWindowController {
         Find<WpfPath>("SearchIcon").Data = Icons.Search;
         Find<WpfPath>("UpIcon").Data = Icons.ArrowUp;
         Find<WpfPath>("EmptyIcon").Data = Icons.Sparkle;
+        Find<WpfPath>("UpdateIcon").Data = Icons.UpdateArrow;
+        Find<WpfPath>("FeedbackIcon").Data = Icons.Feedback;
     }
 
     void BuildNavRail() {
@@ -227,6 +229,8 @@ public partial class MainWindowController {
         B("SelectNone").Click += (s, e) => Choose(false);
         B("Clean").Click += (s, e) => Clean();
         B("ClearSearch").Click += (s, e) => search.Clear();
+        B("UpdateBtn").Click += (s, e) => OpenUpdateDialog();
+        B("FeedbackBtn").Click += (s, e) => OpenFeedbackDialog();
 
         search.TextChanged += (s, e) => {
             bool empty = search.Text.Length == 0;
@@ -278,7 +282,7 @@ public partial class MainWindowController {
             if (cleaning) e.Cancel = true;
             else if (stop != null) stop.Cancel();
         };
-        Window.Loaded += (s, e) => Run();
+        Window.Loaded += (s, e) => { Run(); CheckUpdatesOnStartup(); };
     }
 
     void Drive() {

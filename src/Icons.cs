@@ -47,6 +47,8 @@ public static class Icons {
     public static readonly Geometry ArrowUp = Parse("M12,19 V5 M6,11 L12,5 L18,11");
     public static readonly Geometry ExportCsv = Parse("M12,3 V15 M7,10 L12,15 L17,10 M4,19 H20");
     public static readonly Geometry Sparkle = Parse("M12,3 L14,10 L21,12 L14,14 L12,21 L10,14 L3,12 L10,10 Z");
+    public static readonly Geometry Feedback = Parse("M21,15 A2,2 0 0 1 19,17 H7 L3,21 V5 A2,2 0 0 1 5,3 H19 A2,2 0 0 1 21,5 Z M8,8 H16 M8,12 H13");
+    public static readonly Geometry UpdateArrow = Parse("M12,3 A9,9 0 1 0 21,12 A9,9 0 0 0 12,3 Z M12,16 V8 M8.5,11.5 L12,8 L15.5,11.5");
 
     // ---- Row Entry Category Line Icons ----
     static readonly Geometry IconBroom  = NavTrash;

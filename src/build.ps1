@@ -7,7 +7,8 @@
         powershell -NoProfile -ExecutionPolicy Bypass -File src\build.ps1
 #>
 param(
-    [string]$OutFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'CleanC.exe')
+    [string]$OutFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'CleanC.exe'),
+    [string]$EngineDll = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,11 +31,15 @@ if (-not (Test-Path $ico)) {
 }
 
 $refs = @('WindowsBase', 'PresentationCore', 'PresentationFramework') | ForEach-Object { "/r:$fx\WPF\$_.dll" }
+$refs += @("/r:$fx\System.Net.Http.dll", "/r:$fx\System.Web.Extensions.dll", "/r:$fx\System.IO.Compression.dll", "/r:$fx\System.IO.Compression.FileSystem.dll")
 $sources = @(
+    (Join-Path $PSScriptRoot 'AppInfo.cs'),
     (Join-Path $PSScriptRoot 'Cleanup.cs'),
     (Join-Path $PSScriptRoot 'Removal.cs'),
     (Join-Path $PSScriptRoot 'RustBridge.cs'),
     (Join-Path $PSScriptRoot 'ManualDialog.cs'),
+    (Join-Path $PSScriptRoot 'FeedbackDialog.cs'),
+    (Join-Path $PSScriptRoot 'UpdateDialog.cs'),
     (Join-Path $PSScriptRoot 'Categories.cs'),
     (Join-Path $PSScriptRoot 'RustScanner.cs'),
     (Join-Path $PSScriptRoot 'Selection.cs'),
@@ -55,8 +60,32 @@ $xaml = Join-Path $PSScriptRoot 'MainWindow.xaml'
 $appPng = Join-Path (Split-Path -Parent $PSScriptRoot) 'docs\icon.png'
 
 Write-Host '  [2/3] compiling CleanC (x64 WPF)...' -ForegroundColor Cyan
-$native = & (Join-Path $PSScriptRoot 'build-engine.ps1')
 $root = Split-Path -Parent $PSScriptRoot
+$native = $EngineDll
+if (-not $native -or -not (Test-Path -LiteralPath $native)) {
+    . (Join-Path $PSScriptRoot 'rust-env.ps1')
+    if (Get-Command cargo.exe -ErrorAction SilentlyContinue) {
+        $native = & (Join-Path $PSScriptRoot 'build-engine.ps1')
+    } else {
+        $cachedDll = Join-Path $root 'work\cleanc_engine.dll'
+        if (-not (Test-Path -LiteralPath $cachedDll)) {
+            $existingExe = Join-Path $root 'CleanC.exe'
+            if (Test-Path -LiteralPath $existingExe) {
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $cachedDll) | Out-Null
+                $asm = [System.Reflection.Assembly]::ReflectionOnlyLoadFrom($existingExe)
+                $stream = $asm.GetManifestResourceStream('cleanc_engine.dll')
+                if ($stream) {
+                    $fs = [System.IO.File]::Create($cachedDll)
+                    try { $stream.CopyTo($fs) } finally { $fs.Dispose(); $stream.Dispose() }
+                }
+            }
+        }
+        if (-not (Test-Path -LiteralPath $cachedDll)) {
+            throw '未找到 Rust 工具链或预编译的 cleanc_engine.dll'
+        }
+        $native = $cachedDll
+    }
+}
 $resArgs = @("/resource:$native,cleanc_engine.dll", "/resource:$xaml,MainWindow.xaml",
     "/resource:$root\THIRD-PARTY-NOTICES.txt,THIRD-PARTY-NOTICES.txt", "/resource:$root\LICENSE,LICENSE")
 if (Test-Path $appPng) { $resArgs += "/resource:$appPng,AppIcon.png" }

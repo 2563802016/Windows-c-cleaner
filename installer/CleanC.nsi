@@ -13,16 +13,19 @@ ManifestDPIAware true
 !ifndef OUT
  !define OUT "..\CleanC-Setup.exe"
 !endif
+!ifndef EXE
+ !define EXE "..\CleanC.exe"
+!endif
 Name "${TITLE}"
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\CleanC"
 SetCompressor /SOLID lzma
 CRCCheck force
-BrandingText "CleanC   /   2.0.0"
-VIProductVersion "2.0.0.0"
+BrandingText "CleanC   /   1.0.1"
+VIProductVersion "1.0.1.0"
 VIAddVersionKey "ProductName" "${TITLE}"
 VIAddVersionKey "FileDescription" "CleanC 安装程序"
-VIAddVersionKey "FileVersion" "2.0.0"
+VIAddVersionKey "FileVersion" "1.0.1"
 VIAddVersionKey "LegalCopyright" "CleanC · MIT License"
 !define MUI_ICON "..\src\CleanC.ico"
 !define MUI_UNICON "..\src\CleanC.ico"
@@ -200,13 +203,13 @@ Section "CleanC"
   ClearErrors
   SetOutPath "$INSTDIR"
   IfErrors failed
-  File "..\CleanC.exe"
+  File "${EXE}"
   File "/oname=LICENSE.txt" "..\LICENSE"
   File "..\THIRD-PARTY-NOTICES.txt"
   WriteUninstaller "$INSTDIR\Uninstall-CleanC.exe"
   IfErrors failed
   WriteRegStr HKCU "${ARP}" "DisplayName" "${TITLE}"
-  WriteRegStr HKCU "${ARP}" "DisplayVersion" "2.0.0"
+  WriteRegStr HKCU "${ARP}" "DisplayVersion" "1.0.1"
   WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\CleanC.exe"
   WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall-CleanC.exe"'

@@ -1,5 +1,6 @@
 # build outputs & logs
 *.exe
+CleanC-v*.zip
 *.log
 CleanC.log
 logs/
