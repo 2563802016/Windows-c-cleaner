@@ -1,107 +1,83 @@
-<img src="docs/icon.png" width="92" align="left" hspace="14" vspace="4">
+# CleanC
 
-# CleanC · 绿境 C 盘空间清理助手
+<img src="docs/icon.png" align="right" width="72" alt="CleanC 图标">
 
-**只读分析 C 盘空间，按风险分级透明展示，逐文件独占句柄核验后再清理。**
+CleanC 是一款 Windows C 盘空间分析与清理工具。你可以从空间地图找出占用最大的目录，按软件查看缓存和旧版本，也可以直接搜索文件，核对完整路径后再决定是否删除。
 
-采用 [Rust 原生引擎](docs/rust-engine.md) 和原有 C# WPF 界面，单个 x64 EXE 内嵌引擎，无需安装服务、不驻留后台、不修改注册表。界面完全参考 **Apple macOS 系统设计语言（Finder / 系统设置分栏 + 统一工具栏 + 仿 macOS 存储空间概览条 + 分段控制器）**，采用**纯白 + 翡翠绿**极简配色，并搭配全新设计的纯白绿极简 `.exe` 与应用图标。
+**Windows 10 / 11 x64** · **.NET Framework 4.8** · [使用说明](使用说明.txt) · [构建与测试](#build) · [MIT 许可](LICENSE)
 
-<br clear="left">
+![CleanC 空间地图，色块显示各目录的大小和占比，下方列表显示文件数和子目录数](docs/preview.png)
 
----
+## 第一次使用
 
-<p align="center">
-  <img src="docs/preview.png" width="840" alt="CleanC 绿境界面预览">
-</p>
+1. 双击 `CleanC.exe` 并允许 Windows 的管理员权限请求。单文件版无需安装，启动后会自动扫描 C 盘。扫描不会删除文件。
+2. 打开**「空间地图」**，点击较大的色块进入子目录。想直接找大文件，可打开「大文件」查看 100 MB 及以上的单个文件。
+3. 在**「垃圾清理」**中展开软件，点击「明细」查看文件和路径，或点击「选文件」逐个勾选。
+4. 保存工作并关闭相关软件，点击**「清理所选」**。检查最终清单后再确认。清理结束后，CleanC 会重新扫描并显示 C 盘可用空间的实际变化。
 
-## 核心特性
+> [!WARNING]
+> **确认后会永久删除文件。** 初始勾选范围包括推荐项和用户 Temp 目录中通过检查的临时文件，可能含近期文件或安装程序。点击「仅选推荐」可缩小范围，也可以先「取消全选」再自行勾选。
 
-- **垃圾清理**按软件分组，分列匹配占用与可勾选大小。系统和软件核心文件从清理列表中隐藏。旧版 Edge、WebView2 和 EdgeCore 需要同时比对目录与安装登记。确认属于旧版后才列为待确认项。「可选」包含临时文件、日志、转储、缓存及待确认项。默认每组一行，点击展开查看摘要、路径和文件明细。在「全部」中搜索 Windows 可找到符合条件的 DirectX、缩略图和图标缓存，默认不勾选。系统组件等只读内容可在空间地图和 C 盘文件中查看。
-- **已装软件、应用数据、大文件、个人目录、目录浏览**分别展示软件登记、数据目录、100 MB 及以上文件和各层目录。
-- **手动确认**在「全部」中搜索旧版、安装包、更新下载包或缓存。扫描时被占用的候选文件可勾选重试，清理时仍在使用的旧版本会整组跳过。旧版本的硬链接可能共享空间，目录逻辑大小不代表实际释放量。
-- **空间地图**支持单层和双层布局，显示逻辑大小、占父目录比例和子树文件数量。点击色块进入目录，使用上一级返回。
-- **C 盘文件**列出全盘已索引文件，支持条件搜索、类型筛选、页码跳转及完整匹配结果导出。可逐个选择未受保护的文件，先核对清单再确认永久删除。切换查询会取消当前文件选择。
-- **扫描范围**包含系统和隐藏项目。仅记录链接与离线占位文件本身，不遍历链接目标或下载内容。未读目录无法统计内部文件，详情可在地图和文件页查看。逻辑大小按路径累计，硬链接会重复计入，合计可能超过实际磁盘占用。
-- **删除保护**默认勾选推荐项及用户 Temp 下通过检查的全部临时文件。Temp 可能包含近期文件和正在安装的软件资源，请先核对。点击「仅选推荐」可取消其他勾选。下载的安装包列为待确认项，删除前需额外确认。请保存工作、退出相关软件并核对文件清单。关键系统文件和当前软件运行组件保持锁定。旧版运行库、更新下载包和安装包缓存需手动确认，删除安装包缓存可能影响软件修复和卸载。清理前复核独占句柄、路径、时间、大小、硬链接、属性和系统保护状态。清理会永久删除所选文件，应用可能需要重新下载或生成缓存。
+## 如何看懂清理列表
 
----
+「全部」按软件分组。**匹配占用**显示当前结果的文件大小合计，**可勾选**显示其中允许选择的大小。多个路径可能通过硬链接指向同一份数据，实际释放量以清理后磁盘可用空间的变化为准。
 
-## 搜索
+例如，在「全部」中搜索 `系统临时文件`，展开 Windows，就能分别核对 `C:\Windows\Temp` 和 `C:\Windows\SystemTemp`。这两个目录默认都不勾选。
 
-八个页面共用 Rust 查询规则。空间地图搜索当前目录及子目录。清理页还可以组合软件名、别名和分类。
+![CleanC 清理列表，两个 Windows 系统临时目录分别列出路径、大小和待确认状态](docs/cleanup.png)
 
-| 输入 | 用途 |
-|---|---|
-| `pict\report` | 目录路径匹配 pict，名称匹配 report |
-| `baogao`、`bg` | 中文拼音或首字母 |
-| `*.log size:>10mb` | 扩展名与大小组合 |
-| `type:image dm:今天` | 今天修改的图片 |
-| `folder: cache` | 仅查找目录 |
-| `file: literal:xw` | 仅匹配文件名中的连续字符，关闭拼音及模糊匹配 |
+| 界面标记 | 如何处理 |
+| --- | --- |
+| 推荐清理 | 符合推荐规则的部分临时文件和浏览器缓存，默认勾选。 |
+| 可选清理 | 按需选择，例如 DirectX 着色器缓存和缩略图缓存。清理后应用可能需要重新生成这些文件。 |
+| 待确认 | 需要额外核对，例如系统临时文件、更新下载包、安装包缓存和已识别的旧版运行库。删除安装包缓存可能影响软件修复或卸载。 |
+| 需重试 | 扫描时文件被占用或权限受限。清理时会重新检查，仍无法处理的文件会跳过。 |
 
-默认会在 `%LOCALAPPDATA%\CleanC` 保存目录索引，支持 USN 增量刷新。CleanC.exe 启动时要求管理员权限，未授权时不会进入主界面。可查看[索引、隐私和停用方法](docs/rust-engine.md)及[性能测量](docs/search-performance.md)。
+系统和软件核心文件从清理列表中隐藏，仍可在「空间地图」和「C 盘文件」中查看。对 Edge、WebView2 和 EdgeCore，CleanC 会结合安装登记和目录版本判断旧版，清理时跳过仍被使用的版本。
 
-## 从源码构建与测试
+## 搜索文件
 
-运行需要 64 位 Windows 10 / 11 和 .NET Framework 4.8。编译还需要 PowerShell 5.1、Rust 2024 edition 的稳定版工具链以及对应的 x64 Windows 链接器。
+「C 盘文件」搜索整个 C 盘的已索引文件，支持翻页和导出 CSV。「空间地图」将搜索范围限定在当前目录及其子目录。两处都可以逐个勾选未受保护的文件，切换查询时会清空文件选择。
 
-```powershell
-# 1. 编译生成单文件 CleanC.exe（位于仓库根目录）
-powershell -NoProfile -ExecutionPolicy Bypass -File src\build.ps1
+| 想找什么 | 在哪里搜索 | 输入示例 |
+| --- | --- | --- |
+| 某个软件的清理项 | 垃圾清理 → 全部 | `Edge` |
+| 指定目录内的文件 | C 盘文件 | `C:\Windows\SystemTemp` |
+| 大于 10 MB 的日志 | C 盘文件 | `*.log size:>10mb` |
+| 今天修改过的图片 | C 盘文件 | `type:image dm:今天` |
+| 名称中包含「报告」的文件 | C 盘文件 | `baogao` 或 `bg` |
+| 名称匹配 cache 的文件夹 | 空间地图 | `folder: cache` |
 
-# 2. 测试 Rust 清理规则、文件保护和 CSV 转义
-cargo test --release --locked
+也可以从「已装软件」启动软件自带的卸载程序，或在「应用数据」「个人目录」「目录浏览」中逐层查看占用。
 
-# 3. 对比搜索结果，验证 WPF 流程
-powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-search.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-search.ps1 -Delta
-powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-discovery.ps1
+## 扫描范围与本地数据
 
-# 4. 运行 Rust 安全测试和五轮重复清理验证
-powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-tests.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File tests\run-repeat-cleanup.ps1 -Rounds 5
-```
+- 扫描包含系统和隐藏项目。链接与离线占位项只记录自身，未能读取的目录可在「未读」中查看。新增或移动文件后，点击「重新扫描」刷新结果。
+- `%LOCALAPPDATA%\CleanC` 下的 `volume.idx` 或 `ntfs.idx` 保存文件名、路径、大小、时间等元数据，不含文件正文。索引未加密，退出应用后可删除，下次启动会重建。
+- 运行日志默认写入程序目录下的 `CleanC.log`，该目录不可写时改用 `%LOCALAPPDATA%\CleanC\CleanC.log`。
 
-### 重新生成图标
+<a id="build"></a>
 
-应用与 `.exe` 图标完全由纯 WPF 矢量几何脚本在超采样分辨率下渲染，不依赖任何外部字体或图片素材：
+## 构建与测试
+
+CleanC 使用 C# / WPF 构建桌面界面，Rust 负责扫描、索引、搜索和清理。构建脚本将原生引擎嵌入仓库根目录的 `CleanC.exe`，运行时无需安装 Rust。
+
+在 Windows x64 上准备 .NET Framework 4.8、PowerShell 5.1 或更高版本、支持 Rust 2024 Edition 的稳定版工具链及对应的 x64 链接器。以下命令在仓库根目录运行。
 
 ```powershell
-powershell -STA -NoProfile -ExecutionPolicy Bypass -File icon\make-icon.ps1 -Preview
+# 构建单文件应用
+.\src\build.ps1
+
+# 在隔离样本上测试清理规则和重复清理
+.\tests\run-tests.ps1
+.\tests\run-repeat-cleanup.ps1 -Rounds 5
+
+# 检查本机索引、增量刷新和 WPF 界面
+.\tests\run-search.ps1 -IncludeSystem
+.\tests\run-search.ps1 -Delta
+.\tests\run-discovery.ps1
 ```
 
-脚本会生成包含 9 个标准尺寸（16～256 px）的 `src\CleanC.ico` 以及 `docs\icon.png`。
+如需生成安装包，安装 NSIS 并将 `makensis.exe` 加入 PATH，再运行 `.\installer\build-setup.ps1`。
 
----
-
-## 项目结构
-
-```text
-├── Cargo.toml             Rust 动态库和依赖版本
-├── rust\                  扫描、索引、软件识别、清理和导出
-├── src\
-│   ├── Program.cs         应用入口
-│   ├── MainWindow.xaml    极简纯白 + 翡翠绿主题 WPF 界面布局
-│   ├── MainWindow.cs      交互逻辑、Treemap 绘制与自定义弹窗
-│   ├── RustBridge.cs      引擎校验加载和索引查询接口
-│   ├── RustScanner.cs     绑定扫描结果和清理操作
-│   ├── Models.cs          数据模型与响应式绑定属性
-│   ├── Icons.cs           极简线性矢量图标集与克制绿灰配色表
-│   ├── App.manifest       Per-Monitor V2 高分屏清单
-│   ├── CleanC.ico         多尺寸极简白绿几何应用与 EXE 图标
-│   └── build.ps1          编译 Rust 并嵌入 WPF 程序
-├── icon\
-│   └── make-icon.ps1      纯 WPF 矢量超采样图标生成器
-├── tests\
-│   ├── SearchTests.cs     索引与界面数据核验
-│   └── run-tests.ps1      测试运行脚本
-├── docs\
-│   ├── icon.png           应用图标预览
-│   └── preview.png        重构后界面实机渲染预览
-├── 使用说明.txt            面向最终用户的使用指南
-└── LICENSE                MIT 开源协议
-```
-
-## 许可
-
-[MIT](LICENSE) · [第三方依赖许可](THIRD-PARTY-NOTICES.txt)
+[引擎设计与索引设置](docs/rust-engine.md) · [检索性能测量](docs/search-performance.md) · [第三方许可](THIRD-PARTY-NOTICES.txt)
