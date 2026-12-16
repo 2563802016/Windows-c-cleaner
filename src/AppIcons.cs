@@ -233,7 +233,7 @@ internal sealed class AppIcons {
         var images=new Dictionary<Entry,ImageSource>();
         try { Index(scan); }
         catch (Exception) { /* Icon discovery must not interrupt the disk scan. */ }
-        foreach(var row in scan.AppLocations.Concat(scan.Optional).Concat(scan.Recommended).Distinct()){
+        foreach(var row in scan.CleanupRows.Concat(scan.Optional).Concat(scan.Recommended).Distinct()){
             token.ThrowIfCancellationRequested();
             string owner=row.OwnerLabel;
             var image=owner=="Windows"?WindowsIcon():Lookup(scan.OwnerName(owner)??owner)??Lookup(owner);
@@ -261,10 +261,10 @@ internal sealed class AppIcons {
             images[group]=image;
             foreach(var item in group.Sources)images[item]=image;
         }
-        foreach(var row in scan.AppLocations.Concat(scan.Optional).Concat(scan.Recommended)){
+        foreach(var row in scan.CleanupRows.Concat(scan.Optional).Concat(scan.Recommended)){
             ImageSource image;
             if(row.OwnerLabel=="Windows")continue;
-            if(!images.TryGetValue(row.Sources[0],out image))image=Lookup(row.OwnerLabel);
+            if(row.Sources.Count==0||!images.TryGetValue(row.Sources[0],out image))image=Lookup(row.OwnerLabel);
             if(image!=null)images[row]=image;
         }
         sources.Clear();

@@ -32,6 +32,39 @@ public partial class Scanner {
         }
         return row;
     }
+    // All rows use the same tree. Only AppLocations can contribute to
+    // selection totals. Split partial caches by file id, never by subtraction.
+    public readonly List<Entry> CleanupRows=new List<Entry>();
+    void AddInventoryRows(){
+        CleanupRows.AddRange(AppLocations);
+        var versions=WindowsAreas.Where(x=>x.WindowsGroup=="Edge 版本"&&x.Size>0).ToList();
+        foreach(var v in versions){
+            string versionType=v.Name.Split(' ')[0];
+            if(v.Name.StartsWith("Edge WebView2 "))versionType="WebView2";
+            versionType+=v.Name.Contains("旧版本")?" 旧版":" 较新版";
+            var row=new Entry(v.Name,v.Path,v.Size,versionType,v.Note,5){
+                IsLocation=true,IsProtected=true,MapOnly=true,OwnerLabel="Microsoft Edge",
+                SearchTerms=v.SearchTerms+" "+v.Name.Replace(" ",""),DirectoryDetail=v.Type,
+                WindowsGroup=v.WindowsGroup,Modified=v.Modified
+            };
+            CleanupRows.Add(row);
+        }
+        foreach(var group in CacheAudit.Where(x=>x.Type=="应用缓存").GroupBy(x=>x.Path,CI)){
+            var source=group.First();
+            if(versions.Any(v=>Under(source.Path,v.Path)))continue;
+            var files=group.SelectMany(x=>x.Evidence).Where(f=>f.Level==0).Distinct().ToList();
+            if(files.Count==0)continue;
+            string name=source.OwnerLabel??source.Name;
+            bool denied=files.Any(f=>f.Denied);
+            string note=denied?"系统拒绝了删除权限请求。文件仍计入占用，未加入清理范围。":"包括被占用、受保护或用途未确认的缓存文件。";
+            var row=new Entry(name,group.Key,files.Sum(f=>f.Size),"应用缓存",note,6){
+                IsLocation=true,IsProtected=true,MapOnly=true,Evidence=files,OwnerLabel=name,
+                SearchTerms=source.Keywords+" Cache 缓存 "+string.Join(" ",files.Select(f=>f.Name)),
+                AccessDenied=denied,DirectoryDetail=files.Count.ToString("N0")+" 个文件"
+            };
+            CleanupRows.Add(row);
+        }
+    }
     internal void IndexLocations(){
         foreach(var source in CacheAudit.Where(e=>!e.IsProtected)){
             if(source.Parts.Count!=0){
@@ -50,6 +83,7 @@ public partial class Scanner {
             AppLocations.Add(manual);
             Optional.Add(manual);
         }
+        AddInventoryRows();
     }
     internal bool Permits(Entry row,IndexedFile file){
         HashSet<IndexedFile> files;

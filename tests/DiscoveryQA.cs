@@ -89,7 +89,8 @@ class QA {
    Check(!scan.AppLocations.SelectMany(x=>x.Evidence).Any(f=>f.Full==locked),"locked sample cannot be deleted");
    Check(scan.Files.Any(x=>x.Full==locked),"locked file still indexed");
    Check(chips.Children.Cast<Button>().Select(x=>x.Content as string).SequenceEqual(new[]{"全部","推荐","可选"}),"only cleanup filters");
-   Check(top.All(b=>b.Children.Count>0&&b.Children.All(c=>c.PathSelectable&&c.Size==c.SelectableBytes&&c.Evidence.Count==c.SelectableCount)),"no locked groups or paths in cleanup");
+   Check(top.All(b=>b.Children.Count>0&&b.Children.All(c=>c.Inventory?(!c.PathSelectable&&c.SelectableBytes==0):c.PathSelectable&&c.Size==c.SelectableBytes&&c.Evidence.Count==c.SelectableCount)),"inventory has no delete permission");
+   Check(scan.CleanupRows.SelectMany(c=>c.Evidence??new System.Collections.Generic.List<IndexedFile>()).Any(f=>f.Full==Path.Combine(folder,@"payload\a\b\Cache\entry.bin")),"unregistered application's nested cache in list");
    var visibleFiles=scan.AppLocations.SelectMany(x=>x.Evidence).ToList();
    var userTemp=scan.AppLocations.Where(x=>x.Parts.Any(t=>t.Rule.TempTree)).ToList();
    Check(userTemp.All(x=>x.Selection==true&&x.CheckedBytes==x.Size),"all eligible user Temp files selected by default");
@@ -131,7 +132,7 @@ class QA {
    var win=top.SingleOrDefault(x=>x.Name=="Windows");
    if(win!=null){
        Console.WriteLine("Windows "+win.Display+" "+string.Join(", ",win.Children.Select(c=>c.Type+" "+c.SelectableCount)));
-       Check(win.AppIcon!=null&&win.Children.All(x=>!x.ManualPath&&x.PathSelectable&&x.Selection==false),"Windows icon and optional cache");
+       Check(win.AppIcon!=null&&win.Children.Where(x=>!x.Inventory).All(x=>!x.ManualPath&&x.PathSelectable&&x.Selection==false),"Windows icon and optional cache");
        list.ScrollIntoView(win);w.UpdateLayout();
        var row=(FrameworkElement)list.ItemContainerGenerator.ContainerFromItem(win);
        Console.WriteLine("Collapsed height "+row.ActualHeight);
@@ -140,25 +141,37 @@ class QA {
        toggle.Invoke(p,new object[]{win});w.UpdateLayout();
        Check(win.ShowSubtitle&&row.ActualHeight>45,"details only on expansion");
        list.ScrollIntoView(win.Children.Last());w.UpdateLayout();save("windows");
-       var sample=win.Children[0];sample.Selection=true;
+       var sample=win.Children.First(x=>x.PathSelectable);sample.Selection=true;
        Check(sample.CheckedBytes==sample.Size&&sample.Size>0,"Windows cache selection");
        sample.Selection=false;
        var bulk=p.GetType().GetMethod("ToggleBulkSelection",flags);
        bulk.Invoke(p,new object[]{win,"selectAll"});
        Check(win.AllMarked&&win.Children.Sum(x=>x.CheckedBytes)==win.Size,"select all Windows cache");
        bulk.Invoke(p,new object[]{win,"selectAll"});
-       Check(win.Children.All(x=>x.Selection==false),"clear Windows cache selection");
+       Check(win.Children.Where(x=>x.PathSelectable).All(x=>x.Selection==false),"clear Windows cache selection");
        toggle.Invoke(p,new object[]{win});
        box.Text="Windows";w.UpdateLayout();
        Check(list.Items.Cast<Entry>().Any(x=>x.Name=="Windows"&&x.IsBranch&&!x.ShowSubtitle),"search Windows in all stays compact");
        box.Clear();
    }
-   foreach(var target in new[]{@"C:\Program Files (x86)\Microsoft\Edge\Application",@"C:\Windows\SoftwareDistribution","安装包","Edge旧版","Windows更新包","lghub"}){
+   foreach(var target in new[]{@"C:\Program Files (x86)\Microsoft\Edge\Application",@"C:\Windows\SoftwareDistribution","安装包","Edge旧版","Windows更新包","lghub","Edge"}){
        box.Text=target;w.UpdateLayout();
        var areas=(ItemsControl)w.FindName("ManagedRows");
-       if(target=="lghub"&&scan.Dirs.ContainsKey(@"C:\ProgramData\LGHUB\cache")){
-           Check(areas.IsVisible&&areas.Items.Cast<Entry>().Any(a=>a.Name.Contains("LGHUB")),"LGHUB cache visible");
-           Check(!list.Items.Cast<Entry>().Any(e=>e.Name.StartsWith("WinOptimize")),"no unrelated fuzzy matches");
+       if(target=="lghub"||target.Contains("Edge")){
+           var appRows=list.Items.Cast<Entry>().Where(x=>x.IsBranch).ToList();
+           string path=target=="lghub"?@"C:\ProgramData\LGHUB\cache":@"C:\Program Files (x86)\Microsoft\Edge\Application";
+           if(scan.Dirs.ContainsKey(path)&&scan.Dirs[path]>0){
+               var hit=appRows.FirstOrDefault(e=>e.Children.Any(c=>Scanner.Under(c.Path,path)));
+               Check(hit!=null&&hit.MatchedBytes>0,"visible in cleanup tree "+target);
+               Console.WriteLine(target+" "+hit.Name+" matched "+Entry.Format(hit.MatchedBytes)+" selectable "+hit.Display);
+               Check(!appRows.Any(e=>e.Name.StartsWith("WinOptimize")),"no unrelated apps");
+               if(target=="lghub")Check(hit.Children.Where(c=>c.Path.Equals(path,StringComparison.OrdinalIgnoreCase)).Sum(c=>c.Size)==scan.Dirs[path],"cache bytes match entire folder");
+               var expand=p.GetType().GetMethod("ToggleBranch",flags);
+               expand.Invoke(p,new object[]{hit});w.UpdateLayout();
+               save(target=="lghub"?"lghub":target=="Edge"?"edge":"edge-old");
+               expand.Invoke(p,new object[]{hit});
+           }
+           continue;
        }
        if(areas.IsVisible){
            Console.WriteLine("Match "+target+" "+string.Join(", ",areas.Items.Cast<Entry>().Select(a=>a.Name+" "+a.Display)));

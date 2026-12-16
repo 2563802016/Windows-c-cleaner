@@ -222,7 +222,6 @@ public partial class Scanner : IDisposable {
         Index=new FileIndex(snapshot,paths,Files){Totals=totals};
         Unavailable.UnionWith(missed);
         BuildWindowsAreas();
-        BuildCacheAreas();
     }
     public void Scan(CancellationToken token){
         Current="正在只读分析 C 盘空间";

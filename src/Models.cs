@@ -19,6 +19,9 @@ public class Entry : INotifyPropertyChanged {
 
     public bool IsLocation {get;set;}
     public bool StandardRow {get{return !IsLocation;}}
+    public bool Inventory {get{return IsLocation&&IsProtected;}}
+    public string LocationAction {get{return Inventory&&Evidence==null?"地图":"明细";}}
+    public string RowType {get{return Compact?Format(MatchedBytes):Type;}}
     public string OwnerLabel;
     public long ManualBytes;
     // Size on a source is matching bytes. Only the files the checkbox
@@ -57,12 +60,13 @@ public class Entry : INotifyPropertyChanged {
     public bool HasSelection {get{return ManualMarked||Parts.Any(p=>p.Chosen);}}
     public long CheckedBytes {get{return ManualMarked?ManualBytes:Parts.Where(p=>p.Chosen).Sum(p=>p.Size);}}
     public string PathTitle {get{
+        if(Inventory)return Path+"   （"+DirectoryDetail+"）";
         if(!IsLocation || Evidence==null)return Path;
         if(Parts.Any(p=>p.Rule.TempTree))return Path+"   （"+SelectableCount+" 个可选文件，目录共 "+Format(MatchedBytes)+"）";
         return Path+"   （"+(PathSelectable?SelectableCount+" 个可选文件":Evidence.Count+" 个只读文件")+"）";
     }}
-    public string PathAdvice {get{return ManualPath?"待确认":Selectable?Advice:"只读";}}
-    public string PathSize {get{return PathSelectable?Format(SelectableBytes):"—";}}
+    public string PathAdvice {get{return Inventory?(AccessDenied?"权限不足":WindowsItem?"版本文件":"仅查看"):ManualPath?"待确认":Selectable?Advice:"只读";}}
+    public string PathSize {get{return Inventory?Format(Size):PathSelectable?Format(SelectableBytes):"—";}}
     public string PathHint {get{
         if(!IsLocation)return Path;
         return Path+"\n匹配占用 "+Display+" · 可勾选 "+Format(SelectableBytes)+"\n"+Note;

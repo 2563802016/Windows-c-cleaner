@@ -38,48 +38,15 @@ public partial class Scanner {
         };
         WindowsAreas.Add(row);
     }
-    // Index cache directories independently from per-file cleanup permission.
-    // Use the physical application folder as an alias even when registry names differ.
-    readonly List<Entry> cacheAreas=new List<Entry>();
-    void BuildCacheAreas(){
-        var sources=CacheAudit.Where(x=>x.Type=="应用缓存").ToLookup(x=>x.Path,CI);
-        foreach(var pair in Dirs){
-            string path=pair.Key;
-            if(pair.Value<=0 || windowsByPath.ContainsKey(path))continue;
-            bool named=path.EndsWith(@"\cache",StringComparison.OrdinalIgnoreCase)
-                ||path.EndsWith(@"\caches",StringComparison.OrdinalIgnoreCase)
-                ||path.EndsWith(@"\.cache",StringComparison.OrdinalIgnoreCase);
-            if(!named&&!sources.Contains(path))continue;
-            var rows=sources[path];
-            if(!named&&rows.All(x=>x.Parts.Count!=0))continue;
-            FolderStats info;
-            if(!Index.TryStats(path,out info))continue;
-            string parent=Path.GetFileName(ParentOf(path));
-            string owner=rows.Select(x=>x.Name).FirstOrDefault()??parent;
-            string name=named&&Under(path,Shared)?parent:owner;
-            bool denied=rows.Any(x=>x.Evidence.Any(f=>f.Denied));
-            var area=new Entry(name+" 缓存",path,pair.Value,info.Files.ToString("N0")+" 个文件",
-                denied?"当前进程没有删除权限。可用管理员权限重新扫描，逐文件复核后再选择。":
-                "包含子目录的完整占用。下方清理列表只统计通过核验的文件。",5){
-                IsProtected=true,AccessDenied=denied,WindowsGroup="应用缓存",
-                SearchTerms=owner+" "+parent+" cache 缓存 "+Path.GetFileName(path),DirectoryDetail=info.Detail
-            };
-            cacheAreas.Add(area);
-        }
-        cacheAreas.Sort((a,b)=>b.Size.CompareTo(a.Size));
-    }
     internal List<Entry> ManagedMatches(string q){
-        var rows=WindowsAreas.Where(x=>x.Folder&&x.Size>0&&!x.NotRead).ToList();
-        if(q.Length==0)return rows.Where(x=>x.Name.Contains("旧版本")||x.Name.Contains("Windows Update")
+        var rows=WindowsAreas.Where(x=>x.Folder&&x.Size>0&&!x.NotRead&&x.WindowsGroup!="Edge 版本").ToList();
+        if(q.Length==0)return rows.Where(x=>x.Name.Contains("Windows Update")
             ||x.Name=="Windows 更新下载"||x.Name.Contains("安装包缓存")||x.Name=="Windows Installer 缓存"
-            ||x.Name=="系统临时目录").Concat(cacheAreas.Where(x=>x.AccessDenied)).ToList();
+            ||x.Name=="系统临时目录").ToList();
         string path=q.Trim('"').Replace('/','\\').TrimEnd('\\');
-        if(path.Length>=2&&path[1]==':'){
-            var hits=rows.Where(x=>Under(x.Path,path)||Under(path,x.Path)).ToList();
-            return hits.Count>0?hits:cacheAreas.Where(x=>Under(x.Path,path)||Under(path,x.Path)).ToList();
-        }
+        if(path.Length>=2&&path[1]==':')return rows.Where(x=>Under(x.Path,path)||Under(path,x.Path)).ToList();
         string key=q.Replace(" ","");
-        return rows.Concat(cacheAreas).Where(x=>x.Name.Replace(" ","").IndexOf(key,StringComparison.OrdinalIgnoreCase)>=0
+        return rows.Where(x=>x.Name.Replace(" ","").IndexOf(key,StringComparison.OrdinalIgnoreCase)>=0
             ||x.Path.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0
             ||x.SearchTerms.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0).ToList();
     }

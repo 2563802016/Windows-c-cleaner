@@ -179,6 +179,12 @@ public partial class MainWindowController {
         return scan.Related(x).Hints.Select(h=>"同名软件设置（只读，可能共享）    "+h);
     }
     void Inspect(Entry x){
+        if(x.Inventory){
+            if(x.Evidence==null){Navigate(6,x.Path);return;}
+            ShowListDialog(x.Name+" · 缓存明细",x.Path+"  ·  "+x.Display+"  ·  "+x.Note,
+                x.Evidence.OrderByDescending(f=>f.Size).Select(f=>(f.Denied?"权限不足":"只读")+"    "+f.DisplaySize+"    "+f.Full),false);
+            return;
+        }
         if(x.ManualPath){
             if(ShowListDialog("待确认文件",x.Name+"  ·  "+x.Type+"  ·  "+x.SelectableCount+" 个文件  ·  "+x.PathSize,
                 scan.ManualList(x).Select(f=>"需确认    "+Entry.Format(f.Size)+"    "+f.Full),true,"选文件"))ManualDelete(x);

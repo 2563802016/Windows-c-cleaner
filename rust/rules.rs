@@ -704,8 +704,64 @@ fn add_windows_caches(idx: &Index, local: &str, groups: &mut Vec<Group>, allowed
     }
 }
 
-// Keep each category's original level. The UI hides rows with no eligible
-// files after preflight, without changing how a candidate is classified.
+// Fill gaps left by the product rules. A cache name is evidence for the
+// inventory only. It never grants deletion, including in protected trees.
+fn collect_cache_evidence(
+    idx: &Index,
+    roots: &Roots,
+    portable: &[Option<usize>],
+    groups: &mut Vec<Group>,
+    allowed: &[u8],
+) {
+    let mut covered = vec![false; idx.files.len()];
+    for group in groups.iter() {
+        for &i in &group.files {
+            if group.kind == CACHE || allowed[i] != 0 {
+                covered[i] = true;
+            }
+        }
+    }
+    let mut inherited = vec![None; idx.dirs.len()];
+    let mut buckets = HashMap::<usize, usize>::new();
+    for (id, d) in idx.dirs.iter().enumerate() {
+        if d.boundary {
+            continue;
+        }
+        let named=re!(r"(?:^|[ ._-])caches?(?:$|[ ._-])|缓存|^(?:Code Cache|GPUCache|Cache_Data|cache2|LocalCache)$").is_match(d.leaf());
+        inherited[id] = inherited[d.parent].or(named.then_some(id));
+        for i in d.range.clone() {
+            if covered[i] || idx.files[i].bytes == 0 {
+                continue;
+            }
+            let root = if let Some(root) = inherited[id] {
+                root
+            } else if re!(r"(?:^|[._ -])caches?(?:$|[._ -])|缓存").is_match(&idx.files[i].name) {
+                id
+            } else {
+                continue;
+            };
+            let g = *buckets.entry(root).or_insert_with(|| {
+                let owner = if root == 0 {
+                    "其他缓存".into()
+                } else {
+                    roots.owner(idx, root, portable)
+                };
+                groups.push(Group {
+                    dir: root,
+                    owner,
+                    kind: CACHE,
+                    keywords: "Cache 缓存".into(),
+                    files: Vec::new(),
+                    protected: true,
+                    temp: false,
+                });
+                groups.len() - 1
+            });
+            groups[g].files.push(i);
+        }
+    }
+}
+
 pub fn classify(idx: &Index) -> (Vec<Group>, Vec<u8>) {
     let (mut groups, mut allowed) = detect(idx);
     add_windows_caches(idx, &env_path("LOCALAPPDATA"), &mut groups, &mut allowed);
@@ -1073,6 +1129,7 @@ fn detect(idx: &Index) -> (Vec<Group>, Vec<u8>) {
         }
     }
     result.retain(|g| !g.files.is_empty());
+    collect_cache_evidence(idx, &roots, &portable, &mut result, &allowed);
     (result, allowed)
 }
 
@@ -1155,6 +1212,30 @@ mod tests {
         );
         for owner in ["ExampleMessenger", "SecondClient"] {
             assert!(groups.iter().any(|g| g.owner == owner && g.kind == LOG));
+        }
+    }
+    #[test]
+    fn cache_inventory_scans_nested_unregistered_and_protected_paths() {
+        let mut idx = fixture(&[
+            (
+                r"AnyProduct\other\CaChE\shard",
+                &["opaque", "index.db", "p.cache"],
+            ),
+            (r"AnyProduct\other", &["cache.bin", "report.txt"]),
+            (r"NewVendor\caches", &["chunk"]),
+            (r"System\cache", &["runtime.dll"]),
+        ]);
+        idx.dirs[idx.files[6].dir].system = true;
+        let (groups, levels) = classify(&idx);
+        let mut ids = groups
+            .iter()
+            .filter(|g| g.kind == CACHE)
+            .flat_map(|g| g.files.iter().copied())
+            .collect::<Vec<_>>();
+        ids.sort();
+        assert_eq!(ids, [0, 1, 2, 3, 5, 6]);
+        for i in [1, 3, 6] {
+            assert_eq!(levels[i], 0);
         }
     }
     #[test]

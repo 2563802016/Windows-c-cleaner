@@ -156,9 +156,9 @@ class SearchTests {
             Check(files.Count==referenceSet.Count&&referenceSet.SetEquals(files),"Full path search "+path);
             if(files.Count==0)continue;
             Console.WriteLine("PASS {0} files {1} {2} denied {3}",path,files.Count,Entry.Format(files.Sum(f=>f.Size)),files.Count(f=>f.Denied));
-            var matches=scan.ManagedMatches(path);
+            var matches=scan.CleanupRows.Where(x=>x.Path.Equals(path,StringComparison.OrdinalIgnoreCase)).ToList();
             if(path.Contains("LGHUB")){
-                Check(matches.Any(x=>x.Size==files.Sum(f=>f.Size))&&scan.ManagedMatches("lghub").Any(x=>x.Path.Equals(path,StringComparison.OrdinalIgnoreCase)),"Cache inventory by alias");
+                Check(matches.Sum(x=>x.Size)==files.Sum(f=>f.Size)&&matches.SelectMany(x=>x.Evidence).Distinct().Count()==files.Count,"Cache inventory in main list");
             }else if(path.Contains("Edge"))Check(files.All(f=>f.Level==0),"Managed runtime excluded from deletion");
         }
         var system=scan.Index.Search(Scanner.Root,@"windows\system32",0,false,CancellationToken.None);
