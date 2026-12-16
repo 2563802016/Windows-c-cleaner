@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -264,7 +264,17 @@ class QA {
    Check(list.Items.Cast<Entry>().Any(e=>e.Path==deleteSample),"fixture visible before delete");
    var job=(System.Threading.Tasks.Task)p.GetType().GetMethod("DeleteConfirmed",flags).Invoke(p,new object[]{batch});
    Check(w.OwnedWindows.Count==1&&w.IsEnabled&&box.IsEnabled,"modeless cleanup progress");
+   var progressButton=(Button)w.FindName("Refresh");
+   var progressLabel=(TextBlock)w.FindName("RefreshLabel");
+   var running=w.OwnedWindows.Cast<Window>().Single();
+   Check(progressButton.IsEnabled&&progressLabel.Text=="进行中","toolbar progress available");
+   running.Close();
+   Check(!running.IsVisible,"close hides progress");
+   for(int click=0;click<2;click++)progressButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   Check(running.IsVisible&&w.OwnedWindows.Count==1,"toolbar reopens same progress once");
+   running.Close();
    await job;
+   Check(running.IsVisible&&progressLabel.Text=="重新扫描"&&progressButton.IsEnabled,"hidden progress becomes report and toolbar resets");
    Check(scan==p.GetType().GetField("scan",flags).GetValue(p)&&scan.Count==beforeCount-1&&scan.Dirs[folder]==beforeBytes-11,"same snapshot and incremental totals");
    Check(!File.Exists(deleteSample)&&File.Exists(locked)&&File.Exists(Path.Combine(folder,alias+".exe")),"deleted only requested unlocked file");
    Check(box.Text==folder+@"\"&&list.Items.Cast<Entry>().All(e=>e.Path!=deleteSample)&&list.Items.Cast<Entry>().Any(e=>e.Path==locked),"search preserved and results updated");
@@ -272,7 +282,7 @@ class QA {
    var report=w.OwnedWindows.Cast<Window>().Single();
    report.UpdateLayout();
    var failures=(ListBox)Find(report,typeof(ListBox),o=>true);
-   Check(failures!=null&&failures.Items.Count==1&&failures.Items[0].ToString().Contains(locked),"one detailed blocker in final summary");
+   Check(failures!=null&&failures.Items.Count==1&&Find(failures,typeof(TextBlock),o=>((TextBlock)o).Text.Contains(locked))!=null,"one detailed blocker in final summary");
    if(args.Length>0)SaveScreen(report,args[0]+".report.png");
    report.Close();
    stream.Dispose();

@@ -211,7 +211,7 @@ public partial class MainWindowController {
     }
 
     void WireEvents() {
-        B("Refresh").Click += (s, e) => { if (timer.IsEnabled && stop != null) stop.Cancel(); else Run(); };
+        B("Refresh").Click += (s, e) => { if (progressWindow != null) ShowProgress(); else if (timer.IsEnabled && stop != null) stop.Cancel(); else Run(); };
         B("ExportBtn").Click += (s, e) => ExportCurrent();
         B("Up").Click += (s, e) => Navigate(page, Scanner.ParentOf(folder) ?? Scanner.Root);
         rows.PreviewKeyDown+=KeyOnTree;

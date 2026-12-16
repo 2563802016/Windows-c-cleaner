@@ -23,6 +23,21 @@ public partial class MainWindowController {
         internal volatile int Total;
     }
 
+    Window progressWindow;
+    void ShowProgress(){
+        if(!progressWindow.IsVisible)progressWindow.Show();
+        if(progressWindow.WindowState==WindowState.Minimized)progressWindow.WindowState=WindowState.Normal;
+        progressWindow.Activate();
+    }
+
+    void EndProgress(DispatcherTimer pulse){
+        pulse.Stop();
+        progressWindow=null;
+        T("RefreshLabel").Text="重新扫描";
+        Find<System.Windows.Shapes.Path>("RefreshIcon").Data=Icons.Refresh;
+        B("Refresh").ToolTip=null;
+    }
+
     Window ProgressSheet(string title,BatchProgress progress,int total,out DispatcherTimer pulse){
         progress.Total=total;
         var dialog=CreateSheet(title,510,0,false);
@@ -32,7 +47,7 @@ public partial class MainWindowController {
             Background=Color("#E6F6EE"),BorderThickness=new Thickness(0),Margin=new Thickness(0,12,0,9)};
         var path=new TextBlock{Text=progress.Path,TextTrimming=TextTrimming.CharacterEllipsis,FontSize=12};
         body.Children.Add(caption);body.Children.Add(bar);body.Children.Add(path);
-        body.Children.Add(new TextBlock{Text="可继续浏览主窗口，关闭此窗将在后台继续。",FontSize=11.5,
+        body.Children.Add(new TextBlock{Text="关闭后任务继续，点击主窗口右上角「进行中」可查看进度。",FontSize=11.5,
             Foreground=Color("#6E6E73"),Margin=new Thickness(0,12,0,0)});
         SetSheetContent(dialog,title,body);
         // Limit progress updates to ten per second even for large batches.
@@ -46,8 +61,17 @@ public partial class MainWindowController {
             bar.Value=n;
             path.Text=progress.Path;path.ToolTip=progress.Path;
         };
+        progressWindow=dialog;
+        dialog.Closing+=(s,e)=>{
+            if(progressWindow!=dialog)return;
+            e.Cancel=true;
+            dialog.Hide();
+        };
+        T("RefreshLabel").Text="进行中";
+        Find<System.Windows.Shapes.Path>("RefreshIcon").Data=System.Windows.Media.Geometry.Parse("M12,2 A10,10 0 1 0 22,12 A10,10 0 0 0 12,2 M12,6 V12 L16,14");
+        B("Refresh").ToolTip="查看当前进度";
         pulse.Start();
-        dialog.Show();
+        ShowProgress();
         return dialog;
     }
 
@@ -65,7 +89,7 @@ public partial class MainWindowController {
         DispatcherTimer pulse;
         var dialog=ProgressSheet("正在删除所选文件",progress,items.Count,out pulse);
         cleaning=true;
-        B("Refresh").IsEnabled=B("Clean").IsEnabled=false;
+        B("Clean").IsEnabled=false;
         var result=new CleanResult();
         var removed=new List<IndexedFile>();
         var related=new List<string>();
@@ -123,16 +147,15 @@ public partial class MainWindowController {
             Cleaner.WriteLog(string.Format("清理完成：删除 {0} 个文件（{1}），未删除 {2} 个，处理耗时 {3} ms，仅更新本次涉及的路径",
                 result.DeletedCount,Entry.Format(result.DeletedBytes),result.FailedCount,watch.ElapsedMilliseconds));
         }catch(Exception ex){
+            progressWindow=null;
             dialog.Close();
             ShowInfoDialog("清理中断","已删除 "+result.DeletedCount+" 个文件。"+ex.Message);
             return;
         }finally{
-            pulse.Stop();
+            EndProgress(pulse);
             cleaning=false;
-            B("Refresh").IsEnabled=true;
             RefreshAffected(removed);
         }
-        if(!dialog.IsVisible)dialog=CreateSheet("清理完成",510,0,false);
         ShowReportDialog(dialog,result,related);
     }
 

@@ -28,7 +28,7 @@ public partial class MainWindowController {
         System.Windows.Threading.DispatcherTimer pulse;
         var dialog=ProgressSheet((uninstall?"正在卸载 ":"正在复查 ")+app.Name,progress,0,out pulse);
         cleaning=true;
-        B("Refresh").IsEnabled=B("Clean").IsEnabled=false;
+        B("Clean").IsEnabled=false;
         var gone=new List<IndexedFile>();
         var missingRoots=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool? present=null;
@@ -53,8 +53,9 @@ public partial class MainWindowController {
             });
         }catch(Exception ex){ShowInfoDialog("卸载或复查未完成",ex.Message);return;}
         finally{
-            pulse.Stop();dialog.Close();
-            cleaning=false;B("Refresh").IsEnabled=true;
+            EndProgress(pulse);
+            dialog.Close();
+            cleaning=false;
             UpdateSelectionSummary();
         }
         lastReview=app;
