@@ -39,7 +39,13 @@ pub fn preflight(idx: &Index, i: usize) -> Result<(), &'static str> {
         .share_mode(0)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
-        .map_err(|_| "占用或权限受限")?;
+        .map_err(|e| {
+            if e.kind() == io::ErrorKind::PermissionDenied {
+                "权限不足"
+            } else {
+                "文件占用"
+            }
+        })?;
     let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
     if unsafe { GetFileInformationByHandle(h.as_raw_handle(), &mut info) } == 0
         || info.nNumberOfLinks != 1

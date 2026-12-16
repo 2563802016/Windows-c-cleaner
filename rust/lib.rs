@@ -84,6 +84,12 @@ fn publish(idx: &Index, emit: Emit) -> Option<()> {
         b.number(if d.bytes > 0 { pages[i] } else { 0 });
         b.maybe()?;
     }
+    for (id, name, older) in rules::edge_versions(idx, &local) {
+        b.number(11);
+        b.number(id);
+        b.text(name);
+        b.number(older as usize);
+    }
     let mut sent = vec![false; idx.files.len()];
     for (j, f) in idx.files.iter().enumerate() {
         b.number(3);
@@ -107,6 +113,11 @@ fn publish(idx: &Index, emit: Emit) -> Option<()> {
         b.number(4);
         b.text(path);
         b.text(reason);
+        b.maybe()?;
+    }
+    for &id in &idx.denied {
+        b.number(12);
+        b.number(id);
         b.maybe()?;
     }
     for g in &idx.groups {

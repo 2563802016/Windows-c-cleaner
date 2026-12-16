@@ -18,7 +18,8 @@ public partial class Scanner {
         row.Note=area.Note;
         return row;
     }
-    void Area(string group,string title,string path,string note){
+    readonly List<Tuple<string,string,bool>> edgeVersions=new List<Tuple<string,string,bool>>();
+    void Area(string group,string title,string path,string note,string aliases=""){
         FolderStats stats;
         bool found=Index.TryStats(path,out stats);
         bool unread=Unavailable.Contains(path);
@@ -32,27 +33,78 @@ public partial class Scanner {
         bool blocked=unread&&stats.Files==0;
         var row=new Entry(title,path,blocked?-1:stats.Bytes,blocked?"未读":stats.Files.ToString("N0")+" 个文件",
             note+"  仅统计可读取的文件，大小不代表可释放空间。",5,!blocked){
-            WindowsGroup=group,SearchTerms="Windows 系统 "+group+" "+title,IsProtected=true,NotRead=blocked,
+            WindowsGroup=group,SearchTerms="Windows 系统 "+group+" "+title+" "+aliases,IsProtected=true,NotRead=blocked,
             DirectoryDetail=stats.Detail,Modified=stats.Modified==0?0:stats.Modified/10000000-11644473600L
         };
         WindowsAreas.Add(row);
+    }
+    // Index cache directories independently from per-file cleanup permission.
+    // Use the physical application folder as an alias even when registry names differ.
+    readonly List<Entry> cacheAreas=new List<Entry>();
+    void BuildCacheAreas(){
+        var sources=CacheAudit.Where(x=>x.Type=="应用缓存").ToLookup(x=>x.Path,CI);
+        foreach(var pair in Dirs){
+            string path=pair.Key;
+            if(pair.Value<=0 || windowsByPath.ContainsKey(path))continue;
+            bool named=path.EndsWith(@"\cache",StringComparison.OrdinalIgnoreCase)
+                ||path.EndsWith(@"\caches",StringComparison.OrdinalIgnoreCase)
+                ||path.EndsWith(@"\.cache",StringComparison.OrdinalIgnoreCase);
+            if(!named&&!sources.Contains(path))continue;
+            var rows=sources[path];
+            if(!named&&rows.All(x=>x.Parts.Count!=0))continue;
+            FolderStats info;
+            if(!Index.TryStats(path,out info))continue;
+            string parent=Path.GetFileName(ParentOf(path));
+            string owner=rows.Select(x=>x.Name).FirstOrDefault()??parent;
+            string name=named&&Under(path,Shared)?parent:owner;
+            bool denied=rows.Any(x=>x.Evidence.Any(f=>f.Denied));
+            var area=new Entry(name+" 缓存",path,pair.Value,info.Files.ToString("N0")+" 个文件",
+                denied?"当前进程没有删除权限。可用管理员权限重新扫描，逐文件复核后再选择。":
+                "包含子目录的完整占用。下方清理列表只统计通过核验的文件。",5){
+                IsProtected=true,AccessDenied=denied,WindowsGroup="应用缓存",
+                SearchTerms=owner+" "+parent+" cache 缓存 "+Path.GetFileName(path),DirectoryDetail=info.Detail
+            };
+            cacheAreas.Add(area);
+        }
+        cacheAreas.Sort((a,b)=>b.Size.CompareTo(a.Size));
+    }
+    internal List<Entry> ManagedMatches(string q){
+        var rows=WindowsAreas.Where(x=>x.Folder&&x.Size>0&&!x.NotRead).ToList();
+        if(q.Length==0)return rows.Where(x=>x.Name.Contains("旧版本")||x.Name.Contains("Windows Update")
+            ||x.Name=="Windows 更新下载"||x.Name.Contains("安装包缓存")||x.Name=="Windows Installer 缓存"
+            ||x.Name=="系统临时目录").Concat(cacheAreas.Where(x=>x.AccessDenied)).ToList();
+        string path=q.Trim('"').Replace('/','\\').TrimEnd('\\');
+        if(path.Length>=2&&path[1]==':'){
+            var hits=rows.Where(x=>Under(x.Path,path)||Under(path,x.Path)).ToList();
+            return hits.Count>0?hits:cacheAreas.Where(x=>Under(x.Path,path)||Under(path,x.Path)).ToList();
+        }
+        string key=q.Replace(" ","");
+        return rows.Concat(cacheAreas).Where(x=>x.Name.Replace(" ","").IndexOf(key,StringComparison.OrdinalIgnoreCase)>=0
+            ||x.Path.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0
+            ||x.SearchTerms.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0).ToList();
     }
     void BuildWindowsAreas(){
         string win=Known(Environment.SpecialFolder.Windows);
         const string update="Windows 更新与交付优化",install="安装与系统组件",security="Windows Defender",
             diag="日志与错误报告",storage="搜索与临时存储",drivers="设备驱动";
-        Area(update,"Windows 更新下载",win+@"\SoftwareDistribution\Download","更新安装所需的下载文件。");
-        Area(update,"更新记录与数据库",win+@"\SoftwareDistribution\DataStore","Windows Update 的本地状态和更新历史。");
-        Area(update,"更新签名与目录数据库",win+@"\System32\catroot2","系统维护的签名目录和数据库。");
+        foreach(var v in edgeVersions.OrderByDescending(x=>x.Item3)){
+            string product=v.Item2;
+            Area("Edge 版本",product+(v.Item3?" 旧版本 ":" 较新版本 ")+Path.GetFileName(v.Item1),v.Item1,
+                "按同一产品的版本号比较。文件可能被多个组件通过硬链接共用，不能按目录大小累计释放空间。",
+                product+" "+(v.Item3?"Edge旧版 旧版本更新 旧版 残留":""));
+        }
+        Area(update,"Windows 更新下载",win+@"\SoftwareDistribution\Download","更新安装所需的下载文件。请在系统存储中核对可清理空间。","Win更新包 Windows更新包 Windows更新下载 Windows Update 安装包");
+        Area(update,"Windows Update 安装记录",win+@"\SoftwareDistribution\DataStore","Windows Update 的本地状态和更新历史。","Win更新包 Windows更新包 Windows更新记录");
+        Area(update,"Windows Update 程序包签名",win+@"\System32\catroot2","系统维护的签名目录和数据库。","Win更新包 Windows更新包 Windows更新签名");
         Area(update,"Windows Update 日志",win+@"\Logs\WindowsUpdate","更新诊断跟踪。");
         Area(update,"交付优化缓存",win+@"\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization","更新和商店下载的交付数据。");
         Area(update,"交付优化下载",win+@"\SoftwareDistribution\DeliveryOptimization","部分系统版本的交付优化目录。");
-        Area(install,"Windows Installer 缓存",win+@"\Installer","用于安装、修复和卸载。不能从文件名判断冗余。");
+        Area(install,"Windows Installer 缓存",win+@"\Installer","用于安装、修复和卸载。不能从文件名判断冗余。","安装包 Setup 安装程序");
         Area(install,"WindowsApps 商店应用",Known(Environment.SpecialFolder.ProgramFiles)+@"\WindowsApps","包含在用应用与框架。通过系统设置卸载应用。");
         Area(install,"WinSxS 组件存储",win+@"\WinSxS","组件和硬链接可能共享磁盘空间。");
         Area(install,"系统应用",win+@"\SystemApps","内置应用及系统界面组件。");
         Area(install,"旧版 Windows",Root+"Windows.old","恢复和回退所需的旧系统文件。");
-        Area(install,"安装程序包缓存",Shared+@"\Package Cache","程序修复和卸载可能依赖这些文件。");
+        Area(install,"安装包缓存 · Package Cache",Shared+@"\Package Cache","程序修复和卸载可能依赖这些文件。","Setup 安装程序 安装包");
         Area(drivers,"驱动程序包仓库",win+@"\System32\DriverStore\FileRepository","包含当前和备用驱动，不推断哪些驱动已过期。");
         Area(drivers,"驱动安装信息与日志",win+@"\INF","包含驱动描述和安装记录。");
         string defender=Shared+@"\Microsoft\Windows Defender\";

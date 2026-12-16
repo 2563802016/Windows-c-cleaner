@@ -18,12 +18,17 @@ public partial class Scanner {
             SearchTerms=source.Keywords+" "+string.Join(" ",files.Select(f=>f.Name)),
             OwnerLabel=source.OwnerLabel??source.Name
         };
+        if(parts.Any(p=>p.Rule.TempTree)){
+            long occupied;
+            row.MatchedBytes=Dirs.TryGetValue(row.Path,out occupied)?occupied:source.Size;
+            row.Note="已包含子目录。占用中、只读或未通过核验的文件不参与勾选。";
+        }
         manualFiles[row]=new HashSet<IndexedFile>(files);
         row.ManualCount=files.Count;
         if(review!=null){
             row.ManualBytes=row.Size;
             row.SearchTerms+=" 待确认 需确认";
-            row.Note="需逐项核对，可能包含软件资源或个人数据。";
+            if(source.Type!="下载的安装包")row.Note="需逐项核对，可能包含软件资源或个人数据。";
         }
         return row;
     }

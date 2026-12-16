@@ -58,6 +58,7 @@ public class Entry : INotifyPropertyChanged {
     public long CheckedBytes {get{return ManualMarked?ManualBytes:Parts.Where(p=>p.Chosen).Sum(p=>p.Size);}}
     public string PathTitle {get{
         if(!IsLocation || Evidence==null)return Path;
+        if(Parts.Any(p=>p.Rule.TempTree))return Path+"   （"+SelectableCount+" 个可选文件，目录共 "+Format(MatchedBytes)+"）";
         return Path+"   （"+(PathSelectable?SelectableCount+" 个可选文件":Evidence.Count+" 个只读文件")+"）";
     }}
     public string PathAdvice {get{return ManualPath?"待确认":Selectable?Advice:"只读";}}
@@ -114,7 +115,7 @@ public class Entry : INotifyPropertyChanged {
     public List<IndexedFile> Evidence;
     public string SearchTerms;
     internal string Keywords;
-    internal bool SearchDirectory,NotRead;
+    internal bool SearchDirectory,NotRead,AccessDenied;
     internal string DirectoryDetail,WindowsGroup;
     public bool WindowsItem {get{return WindowsGroup!=null;}}
     internal int FileId=-1;
@@ -293,7 +294,7 @@ public class Rule {
         string note=RecentTemp?Why:(Days==0?"近期":Days+" 天前的") + Kind + "。" + Why;
         return new Entry(Name, Root, Files.Sum(f => f.Bytes), Kind, note, Style, false) {
             Rule = this,
-            Chosen = Auto
+            Chosen = Auto || TempTree
         };
     }
 }

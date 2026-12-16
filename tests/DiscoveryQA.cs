@@ -70,8 +70,8 @@ class QA {
    var scan=(Scanner)p.GetType().GetField("scan",flags).GetValue(p);
    Console.WriteLine("cache {0} entries, {1}, normal {2}, direct {3}, store {4}",scan.CacheAudit.Count,Entry.Format(scan.CacheAudit.Sum(x=>x.Size)),Entry.Format(scan.Pages[0].Where(x=>x.CanClean).Sum(x=>x.Size)),scan.Pages[1].Count(x=>x.CanUninstall),scan.Pages[1].Count(x=>x.StoreReady));
    var all=scan.Pages[0].Where(e=>e.CanClean).SelectMany(e=>e.Rule.Files).ToList();
-   if(all.Count!=all.Select(x=>x.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() || scan.Pages[0].Any(e=>e.CanClean && e.Rule.Days==0 && e.Chosen)) throw new Exception("overlap");
-   Console.WriteLine("unique "+all.Count+" recommended "+Entry.Format(scan.Pages[0].Where(e=>e.Chosen).Sum(e=>e.Size)));
+   if(all.Count!=all.Select(x=>x.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() || scan.Pages[0].Any(e=>e.CanClean && !e.Rule.Auto && !e.Rule.TempTree && e.Chosen)) throw new Exception("overlap");
+   Console.WriteLine("unique "+all.Count+" selected "+Entry.Format(scan.Pages[0].Where(e=>e.Chosen).Sum(e=>e.Size)));
    var members=scan.Groups.SelectMany(x=>x.Parts).ToList();
    if(members.Count!=members.Distinct().Count()||members.Sum(x=>x.Size)!=scan.Pages[0].Where(x=>x.CanClean).Sum(x=>x.Size)||scan.Groups.Any(x=>x.IsProtected&&x.Parts.Count>0))throw new Exception("inconsistent");
 
@@ -91,22 +91,35 @@ class QA {
    Check(chips.Children.Cast<Button>().Select(x=>x.Content as string).SequenceEqual(new[]{"全部","推荐","可选"}),"only cleanup filters");
    Check(top.All(b=>b.Children.Count>0&&b.Children.All(c=>c.PathSelectable&&c.Size==c.SelectableBytes&&c.Evidence.Count==c.SelectableCount)),"no locked groups or paths in cleanup");
    var visibleFiles=scan.AppLocations.SelectMany(x=>x.Evidence).ToList();
+   var userTemp=scan.AppLocations.Where(x=>x.Parts.Any(t=>t.Rule.TempTree)).ToList();
+   Check(userTemp.All(x=>x.Selection==true&&x.CheckedBytes==x.Size),"all eligible user Temp files selected by default");
+   Console.WriteLine("User Temp "+string.Join(", ",userTemp.Select(x=>x.SelectableCount+" / "+x.PathSize+" of "+Entry.Format(x.MatchedBytes))));
    var reviews=scan.AppLocations.Where(x=>x.ManualPath).ToList();
    var reviewFiles=reviews.SelectMany(x=>x.Evidence).ToList();
    Check(visibleFiles.Count==all.Count+reviewFiles.Count && visibleFiles.Distinct().Count()==visibleFiles.Count && !all.Select(c=>c.Path).Except(visibleFiles.Select(f=>f.Full),StringComparer.OrdinalIgnoreCase).Any(),"every eligible file listed exactly once");
    Check(reviews.All(x=>x.Selection==false&&scan.Optional.Contains(x)&&!scan.Recommended.Contains(x)),"review files start unchecked");
    var temp=scan.AppLocations.Where(x=>x.Type=="临时文件").ToList();
    Console.WriteLine("Review rows {0} files {1}, Temp rows {2} files {3}",reviews.Count,reviewFiles.Count,temp.Count,temp.Sum(x=>x.SelectableCount));
+   if(userTemp.Count>0){
+       box.Text="临时文件";w.UpdateLayout();
+       var parent=list.Items.Cast<Entry>().First(x=>x.Children.Contains(userTemp[0]));
+       p.GetType().GetMethod("ToggleBranch",flags).Invoke(p,new object[]{parent});
+       list.ScrollIntoView(userTemp[0]);w.UpdateLayout();save("temp-default");
+       p.GetType().GetMethod("ToggleBranch",flags).Invoke(p,new object[]{parent});
+       box.Clear();
+   }
    if(reviews.Count>0){
        var manual=reviews[0];
        manual.Selection=true;
        Check(manual.CheckedBytes==manual.Size&&manual.PathAdvice=="待确认"&&manual.CanManual,"select review row");
        ((Button)w.FindName("SelectAuto")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
        Check(!manual.ManualMarked,"recommended clears manual selection");
+       Check(scan.AppLocations.SelectMany(x=>x.Parts).All(x=>x.Chosen==x.Rule.Auto),"only recommended clears optional Temp");
    }
    for(int n=0;n<40&&!top.Any(b=>b.Name!="Windows"&&b.AppIcon!=null);n++)await System.Threading.Tasks.Task.Delay(200);
    Console.WriteLine("Application icons "+top.Count(b=>b.AppIcon!=null));
    save("compact");
+   top=list.Items.Cast<Entry>().ToList();
    var tempRoot=top.SingleOrDefault(x=>x.Name=="临时文件");
    if(tempRoot!=null){
        var toggleTemp=p.GetType().GetMethod("ToggleBranch",flags);
@@ -140,6 +153,20 @@ class QA {
        Check(list.Items.Cast<Entry>().Any(x=>x.Name=="Windows"&&x.IsBranch&&!x.ShowSubtitle),"search Windows in all stays compact");
        box.Clear();
    }
+   foreach(var target in new[]{@"C:\Program Files (x86)\Microsoft\Edge\Application",@"C:\Windows\SoftwareDistribution","安装包","Edge旧版","Windows更新包","lghub"}){
+       box.Text=target;w.UpdateLayout();
+       var areas=(ItemsControl)w.FindName("ManagedRows");
+       if(target=="lghub"&&scan.Dirs.ContainsKey(@"C:\ProgramData\LGHUB\cache")){
+           Check(areas.IsVisible&&areas.Items.Cast<Entry>().Any(a=>a.Name.Contains("LGHUB")),"LGHUB cache visible");
+           Check(!list.Items.Cast<Entry>().Any(e=>e.Name.StartsWith("WinOptimize")),"no unrelated fuzzy matches");
+       }
+       if(areas.IsVisible){
+           Console.WriteLine("Match "+target+" "+string.Join(", ",areas.Items.Cast<Entry>().Select(a=>a.Name+" "+a.Display)));
+           Check(areas.Items.Cast<Entry>().All(a=>!a.PathSelectable&&a.IsProtected),"managed entries stay separate");
+           save(target.Contains("SoftwareDistribution")?"update":target=="Edge旧版"?"edge-old":target.Contains("Edge")?"edge":target=="lghub"?"lghub":"managed");
+       }else if(target.Contains("SoftwareDistribution")&&scan.WindowsAreas.Any(x=>x.Name=="Windows 更新下载"&&x.Size>0))throw new Exception("missing update inventory");
+   }
+   box.Clear();
    filter(2);
    Check(list.Items.Cast<Entry>().Where(b=>b.IsBranch).All(b=>b.Children.All(c=>c.PathSelectable&&c.Parts.All(t=>!t.Rule.Auto))),"optional filter");
    filter(0);

@@ -76,6 +76,11 @@ internal sealed class AppIcons {
             if(item.WindowsItem){
                 int stock;
                 switch(item.WindowsGroup){
+                    case "应用缓存":stock=3;break;
+                    case "Edge 版本":
+                        var edge=Lookup("Microsoft Edge");
+                        if(edge!=null)return shellCache[key]=edge;
+                        stock=2;break;
                     case "Windows Defender":stock=77;break;
                     case "Windows 更新与交付优化":stock=79;break;
                     case "安装与系统组件":stock=2;break;

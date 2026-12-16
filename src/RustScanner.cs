@@ -103,6 +103,7 @@ public partial class Scanner : IDisposable {
         var files=new List<IndexedFile>(n);
         for(int i=0;i<n;i++)files.Add(Files[reader.ReadInt32()]);
         string note=locked?"仅供查看，当前不可清理。":temp?"包含子目录和近期文件。建议保存工作并退出安装程序，再核对清单。":
+            kind=="下载的安装包"?"安装包可能仍有用途，请确认安装已完成且不再需要原件。":
             kind=="诊断日志"?"排查软件故障时建议保留日志。":
             kind=="构建缓存"?"可能由多个项目共用，请退出构建工具后再核对。":
             "清理前请关闭相关软件并核对所选文件。";
@@ -115,7 +116,7 @@ public partial class Scanner : IDisposable {
         if(locked)return;
         foreach(var batch in files.Where(f=>f.Level>=2).GroupBy(f=>f.Level)){
             var r=new Rule{Owner=owner,Name=owner+" · "+kind,Root=path,Kind=kind,Why=note,Auto=batch.Key==3,Style=1,
-                Days=batch.Key==3?7:0,TempTree=temp&&batch.Key==3};
+                Days=batch.Key==3?7:0,TempTree=temp};
             if(temp&&!r.Auto)r.RecentTemp=true;
             foreach(var file in batch){
                 file.CacheSelectable=kind.EndsWith("缓存",StringComparison.Ordinal);
@@ -188,6 +189,12 @@ public partial class Scanner : IDisposable {
                                 Review.Add(new Entry(Path.GetFileName(path),path,Dirs[path],"待核对数据","发现缓存、日志或更新目录，没有同名的安装登记。异名软件、便携版及其他盘软件仍可能使用它。不能据此认定已卸载。",6){IsReview=true});
                                 break;
                             }
+                            case 12:Files[r.ReadInt32()].Denied=true;break;
+                            case 11:{
+                                string path=paths[r.ReadInt32()],product=ReadText(r);
+                                edgeVersions.Add(Tuple.Create(path,product,r.ReadInt32()!=0));
+                                break;
+                            }
                             case 10:{
                                 string path=ReadText(r),name=ReadText(r),kind=ReadText(r),note=ReadText(r);
                                 long size;if(!Dirs.TryGetValue(path,out size))size=-1;
@@ -215,6 +222,7 @@ public partial class Scanner : IDisposable {
         Index=new FileIndex(snapshot,paths,Files){Totals=totals};
         Unavailable.UnionWith(missed);
         BuildWindowsAreas();
+        BuildCacheAreas();
     }
     public void Scan(CancellationToken token){
         Current="正在只读分析 C 盘空间";

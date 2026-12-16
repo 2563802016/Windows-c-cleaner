@@ -286,6 +286,62 @@ fn cache_rule(
         OPTIONAL
     }
 }
+// Managed installations can share hard links across Edge, WebView2 and
+// EdgeCore. Inventory whole version folders, never individual leftover files.
+pub fn edge_root(path: &str, local: &str) -> Option<&'static str> {
+    let product = path
+        .strip_prefix(r"c:\program files (x86)\microsoft\")
+        .or_else(|| path.strip_prefix(r"c:\program files\microsoft\"))
+        .or_else(|| path.strip_prefix(local)?.strip_prefix(r"\microsoft\"))?;
+    match product {
+        r"edge\application" => Some("Edge"),
+        r"edgewebview\application" => Some("Edge WebView2"),
+        "edgecore" => Some("EdgeCore"),
+        _ => None,
+    }
+}
+
+pub fn edge_versions(idx: &Index, local: &str) -> Vec<(usize, &'static str, bool)> {
+    let mut rows = Vec::new();
+    for root in &idx.dirs {
+        let Some(product) = edge_root(&root.lower, local) else {
+            continue;
+        };
+        let mut versions = Vec::new();
+        for &id in &root.children {
+            let d = &idx.dirs[id];
+            if d.boundary || d.bytes == 0 {
+                continue;
+            }
+            let Some(v) = d
+                .leaf()
+                .split('.')
+                .map(|s| s.parse::<u32>().ok())
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
+            if v.len() == 4 {
+                versions.push((v, id));
+            }
+        }
+        versions.sort_unstable();
+        if let Some((newest, _)) = versions.last() {
+            for (v, id) in &versions {
+                rows.push((*id, product, v < newest))
+            }
+        }
+    }
+    rows
+}
+
+fn installer_name(name: &str) -> bool {
+    re!(r"\.(?:msi|msix|msixbundle|appx|appxbundle|msu|msp)$").is_match(name)
+        || re!(r"^(?:.*(?:setup|installer|安装包|安装程序).*|install(?:[-_. ][^\\]*)?)\.exe$")
+            .is_match(name)
+            && !re!(r"(?:unins|uninstall|卸载)").is_match(name)
+}
+
 fn older_versions(idx: &Index) -> HashSet<usize> {
     let mut winners = HashMap::<(usize, String), ([u32; 4], usize)>::new();
     let mut old = HashSet::new();
@@ -663,6 +719,8 @@ fn detect(idx: &Index) -> (Vec<Group>, Vec<u8>) {
     let verified = verified_caches(idx);
     let mut result = Vec::<Group>::new();
     let mut allowed = vec![0; idx.files.len()];
+    let downloads = join(&roots.user, "downloads");
+    let desktop = join(&roots.user, "desktop");
     let mut bucket = vec![None::<usize>; idx.dirs.len()];
     let mut portable = vec![None; idx.dirs.len()];
     let mut aliases = HashMap::<usize, String>::new();
@@ -670,6 +728,10 @@ fn detect(idx: &Index) -> (Vec<Group>, Vec<u8>) {
         if d.system || (d.bytes == 0 && !roots.temps.iter().any(|r| under(&d.lower, r))) {
             continue;
         }
+        let installer_dir = under(&d.lower, &downloads)
+            || d.lower == desktop
+            || (under(&d.lower, &desktop)
+                && re!(r"\\(?:安装包|下载|downloads|installers|setup)$").is_match(&d.lower));
         let mut db = false;
         let mut hashes = 0;
         let mut blocks = 0;
@@ -808,6 +870,23 @@ fn detect(idx: &Index) -> (Vec<Group>, Vec<u8>) {
             if f.flags & 4 != 0 || (!temp && f.bytes == 0) {
                 continue;
             }
+            if installer_dir
+                && !temp
+                && can_manual
+                && installer_name(&f.name)
+                && f.flags & (BLOCK | 2 | 0x80000000) == 0
+                && !DATABASE_PATH.is_match(&d.lower)
+            {
+                let g = *loose_rows.entry("下载的安装包").or_insert_with(|| {
+                    let n = add(&mut result, "下载的安装包");
+                    result[n].owner = "安装包".into();
+                    result[n].keywords = "安装程序 Setup Installer 下载的安装包".into();
+                    n
+                });
+                result[g].files.push(i);
+                allowed[i] = MANUAL;
+                continue;
+            }
             let log = LOG_NAME.is_match(&f.name)
                 || (bucket[id].is_some_and(|g| result[g].kind == LOG) && directory_log(&f.name));
             let mut row = bucket[id];
@@ -888,6 +967,21 @@ fn detect(idx: &Index) -> (Vec<Group>, Vec<u8>) {
                 if f.flags & 2 == 0 && gradle_payload(&d.lower[root.lower.len()..], &f.name) {
                     allowed[i] = MANUAL;
                 }
+                continue;
+            }
+            // Shared app caches often store content-addressed blobs without
+            // an extension. Require a real app parent and an exact cache leaf.
+            if group.kind == CACHE
+                && group.dir == id
+                && !roots.shared.is_empty()
+                && idx.dirs[root.parent].parent != root.parent
+                && idx.dirs[idx.dirs[root.parent].parent].lower == roots.shared
+                && re!(r"^(?:cache|caches)$").is_match(root.leaf())
+                && !PRIVATE_AREA.is_match(&d.lower)
+                && !DATABASE_PATH.is_match(&d.lower)
+                && re!(r"^(?:[a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$").is_match(&f.name)
+            {
+                allowed[i] = OPTIONAL;
                 continue;
             }
             allowed[i] = MANUAL;
@@ -1062,6 +1156,56 @@ mod tests {
         for owner in ["ExampleMessenger", "SecondClient"] {
             assert!(groups.iter().any(|g| g.owner == owner && g.kind == LOG));
         }
+    }
+    #[test]
+    fn shared_content_cache_without_extensions() {
+        let hash = "a".repeat(64);
+        let idx = fixture_at(
+            "ProgramData",
+            &[
+                (r"Example\cache", &[&hash, "settings.db", "other.txt"]),
+                (r"Product\Cache", &[&hash]),
+                (r"Product\Cache\IndexedDB", &[&hash]),
+            ],
+        );
+        assert_eq!(classify(&idx).1, [OPTIONAL, 0, MANUAL, OPTIONAL, 0]);
+    }
+    #[test]
+    fn downloaded_installers_need_review() {
+        let idx = fixture_at(
+            "USERPROFILE",
+            &[
+                (
+                    r"Downloads\tools",
+                    &[
+                        "TestSetup.exe",
+                        "Example.msi",
+                        "client.exe",
+                        "uninstaller.exe",
+                        "file.msixbundle",
+                    ],
+                ),
+                (r"Desktop", &["install.exe", "App.appx"]),
+                (r"Desktop\work\project", &["Tool-Setup.exe"]),
+                (r"Downloads\DriverStore", &["TestSetup.exe"]),
+            ],
+        );
+        assert_eq!(
+            classify(&idx).1,
+            [MANUAL, MANUAL, 0, 0, MANUAL, MANUAL, MANUAL, 0, 0]
+        );
+    }
+    #[test]
+    fn version_inventory_uses_numeric_order() {
+        let idx = fixture(&[
+            (r"Microsoft\Edge\Application\99.0.0.1", &["old.dll"]),
+            (r"Microsoft\Edge\Application\100.0.0.1", &["new.dll"]),
+            (r"Microsoft\EdgeCore\Optimized", &["shared.dll"]),
+            (r"Microsoft\EdgeWebView\Application\98.0.0.1", &["live.dll"]),
+        ]);
+        let items = edge_versions(&idx, &env_path("LOCALAPPDATA"));
+        assert_eq!(items.len(), 3);
+        assert!(items[0].2 && !items[1].2 && !items[2].2);
     }
     #[test]
     fn temp_scope_and_age() {

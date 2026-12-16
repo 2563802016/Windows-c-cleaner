@@ -37,7 +37,7 @@ public partial class MainWindowController {
     static readonly string[] Titles = { "垃圾清理", "已装软件", "应用数据", "大文件", "个人目录", "目录浏览", "空间地图", "C 盘文件" };
     static readonly string[] FilterLabels = { "全部", "推荐", "可选" };
     static readonly string[] Hints = {
-        "仅默认勾选推荐项，待确认文件请先核对。",
+        "推荐项和用户 Temp 默认选中，清理前请核对。",
         "点击「卸载」启动原厂向导，结束后复查 C 盘。其他盘大小采用登记值。",
         "按应用数据目录展示，可能含聊天记录、配置与存档，建议应用内管理。",
         "仅列出 100 MB 及以上单文件，虚拟磁盘或镜像请核对后再处理。",
@@ -224,6 +224,23 @@ public partial class MainWindowController {
             Render();
         };
         B("SelectAuto").Click += (s, e) => Choose(true);
+        B("ManagedToggle").Click+=(s,e)=>SetManagedOpen(!Find<ScrollViewer>("ManagedScroll").IsVisible);
+        Find<ItemsControl>("ManagedRows").AddHandler(Button.ClickEvent,new RoutedEventHandler((s,e)=>{
+            var b=e.OriginalSource as Button;
+            var row=b==null?null:b.DataContext as Entry;
+            if(ready && row!=null && row.HasFolder)Navigate(6,row.Path);
+        }));
+        B("AdminScan").Click+=(s,e)=>{
+            try{
+                Process.Start(new ProcessStartInfo(Assembly.GetEntryAssembly().Location){UseShellExecute=true,Verb="runas"});
+            }catch(System.ComponentModel.Win32Exception ex){
+                if(ex.NativeErrorCode!=1223)ShowInfoDialog("无法启动管理员扫描",ex.Message);
+            }
+        };
+        B("SystemStorage").Click+=(s,e)=>{
+            try{Process.Start(new ProcessStartInfo("ms-settings:storagesense"){UseShellExecute=true});}
+            catch(Exception ex){ShowInfoDialog("无法打开系统存储",ex.Message);}
+        };
         B("SelectNone").Click += (s, e) => Choose(false);
         B("Clean").Click += (s, e) => Clean();
         B("ClearSearch").Click += (s, e) => search.Clear();
@@ -349,6 +366,7 @@ public partial class MainWindowController {
         Show("ScopeBar",false);Show("MapTools", false); Show("AppToolsWrap", false); CancelMapSearch();
         Show("Rows", false);
         Show("Map", false);
+        Show("ManagedPanel",false);
         Show("Empty", true);
         Show("Busy", true);
         Show("Up", false);
@@ -502,9 +520,38 @@ public partial class MainWindowController {
         UpdateSelectionSummary();
     }
 
+    static bool IsAdministrator(){
+        using(var user=System.Security.Principal.WindowsIdentity.GetCurrent())
+            return new System.Security.Principal.WindowsPrincipal(user).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+    }
+    void SetManagedOpen(bool open){
+        Show("ManagedScroll",open);
+        B("ManagedToggle").Content=open?"占用详情  ▴":"占用详情  ▾";
+    }
+    bool RenderManaged(string query){
+        Show("ManagedPanel",false);
+        if(page!=0||trashFilter!=0)return false;
+        var areas=scan.ManagedMatches(query);
+        if(areas.Count==0)return false;
+        appIcons.ApplyToBrowser(areas);
+        Find<ItemsControl>("ManagedRows").ItemsSource=areas;
+        Find<ScrollViewer>("ManagedScroll").ScrollToTop();
+        bool denied=areas.Any(x=>x.AccessDenied);
+        Show("AdminScan",denied&&!IsAdministrator());
+        T("ManagedSummary").Text=query.Length==0?"Edge 旧版、Windows 更新、安装包和受限缓存":
+            denied?"部分缓存缺少删除权限，可在管理员窗口重新扫描":areas.Count+" 处匹配  ·  目录占用可能包括共享文件";
+        long total;
+        if(query.Length>0&&scan.Dirs.TryGetValue(query.Trim('"').TrimEnd('\\'),out total))
+            T("ManagedSummary").Text="目录共 "+Entry.Format(total)+"  ·  "+(denied?"部分文件缺少删除权限":"含所有可读取的子目录");
+        SetManagedOpen(query.Length>0);
+        Show("ManagedPanel",true);
+        return true;
+    }
+
     void Render() {
         if (!ready) return;
         string q = search.Text.Trim();
+        bool hasManaged=RenderManaged(q);
         if(page>=6) { RenderMap(q); return; }
         var src = page >= 5 ? children : scan.Pages[page];
         if(page==1) src=ProgramView();
@@ -518,8 +565,21 @@ public partial class MainWindowController {
 
         if (q.Length > 0) {
             var entries=filtered.ToList();
-            var ids=Native.Filter(q,entries,useTree?(Func<Entry,string>)Category:null);
-            filtered=ids.Select(i=>entries[i]);
+            string path=q.Trim('"').Replace('/','\\').TrimEnd('\\');
+            if(page==0 && path.Length>=2 && path[1]==':')
+                filtered=entries.Where(x=>Scanner.Under(x.Path,path)||x.Evidence.Any(f=>Scanner.Under(f.Full,path)));
+            else{
+                var ids=Native.Filter(q,entries,useTree?(Func<Entry,string>)Category:null);
+                filtered=ids.Select(i=>entries[i]);
+                // A literal inventory hit should not be accompanied by loose
+                // subsequence matches from unrelated apps.
+                if(hasManaged&&q.Length>1){
+                    string key=q.Replace(" ","");
+                    filtered=filtered.Where(x=>x.Path.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0
+                        ||x.Name.Replace(" ","").IndexOf(key,StringComparison.OrdinalIgnoreCase)>=0
+                        ||x.SearchTerms.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0);
+                }
+            }
         }
 
         if(q.Length>0 && rankRows)view=filtered.ToList();
@@ -557,6 +617,14 @@ public partial class MainWindowController {
         Show("Empty", view.Count == 0 || (page == 6 && view.All(x => x.Size <= 0)));
         T("EmptyTitle").Text = q.Length > 0 ? "没有匹配的项目" : "暂无可显示内容";
         T("EmptyHint").Text = q.Length > 0 ? "试试更换搜索关键词或筛选标签" : "可切换左侧视图或重新扫描";
+        if(hasManaged&&view.Count==0){
+            var found=Find<ItemsControl>("ManagedRows").Items;
+            T("CountText").Text=found.Count+" 处占用";
+            T("EmptyTitle").Text="匹配的目录已列在上方";
+            T("EmptyHint").Text=found.Cast<Entry>().Any(x=>x.AccessDenied)?
+                "当前权限无法清理这些文件。可点击「管理员重扫」重新核验。":
+                "点击「地图」查看文件明细，系统维护目录不提供直接删除。";
+        }
 
         Draw();
         UpdateSelectionSummary();

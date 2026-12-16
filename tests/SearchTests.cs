@@ -149,6 +149,18 @@ class SearchTests {
         Check(scan.Files.Where(f=>f.CacheSelectable).All(f=>f.Level>=2),"Cache scope");
         Console.WriteLine("Cleanup rows {0}, optional {1}, review {2}, reviewed files {3}, Temp files {4}",scan.AppLocations.Count,scan.Optional.Count(x=>!x.ManualPath),review.Count,reviewed.Count,scan.AppLocations.Where(x=>x.Type=="临时文件").Sum(x=>x.SelectableCount));
         Check(scan.Index.Below(Scanner.Root).Distinct().Count()==scan.Files.Count,"System index scope");
+        foreach(string path in new[]{@"C:\ProgramData\LGHUB\cache",@"C:\Program Files (x86)\Microsoft\Edge\Application",@"C:\Windows\SoftwareDistribution",@"C:\ProgramData\Package Cache"}){
+            if(!scan.Dirs.ContainsKey(path))continue;
+            var files=scan.Index.Search(Scanner.Root,"file: "+path,0,false,CancellationToken.None).Files;
+            var referenceSet=new HashSet<IndexedFile>(scan.Index.Below(path));
+            Check(files.Count==referenceSet.Count&&referenceSet.SetEquals(files),"Full path search "+path);
+            if(files.Count==0)continue;
+            Console.WriteLine("PASS {0} files {1} {2} denied {3}",path,files.Count,Entry.Format(files.Sum(f=>f.Size)),files.Count(f=>f.Denied));
+            var matches=scan.ManagedMatches(path);
+            if(path.Contains("LGHUB")){
+                Check(matches.Any(x=>x.Size==files.Sum(f=>f.Size))&&scan.ManagedMatches("lghub").Any(x=>x.Path.Equals(path,StringComparison.OrdinalIgnoreCase)),"Cache inventory by alias");
+            }else if(path.Contains("Edge"))Check(files.All(f=>f.Level==0),"Managed runtime excluded from deletion");
+        }
         var system=scan.Index.Search(Scanner.Root,@"windows\system32",0,false,CancellationToken.None);
         Check(system.Files.Any(f=>f.Full.Equals(@"C:\Windows\System32",StringComparison.OrdinalIgnoreCase)),"folder path match");
         Check(scan.WindowsAreas.Count>0&&scan.WindowsAreas.All(row=>!row.PathSelectable&&row.IsProtected),"Windows inventory read only");

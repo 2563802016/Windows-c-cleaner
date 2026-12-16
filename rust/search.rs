@@ -123,6 +123,28 @@ impl Index {
         }
         let c = &self.catalog;
         let text = text.trim();
+        // Pasted absolute directories (including spaces) scope a search to
+        // their exact subtree. Do not tokenize a directory as a filename.
+        let raw = text
+            .strip_prefix("file: ")
+            .unwrap_or(text)
+            .trim_matches('"');
+        let mut root = root;
+        let mut text = text;
+        if raw.as_bytes().get(1) == Some(&b':') && raw.as_bytes().get(2) == Some(&b'\\') {
+            let target = raw.trim_end_matches('\\').to_lowercase();
+            if let Some(id) = self
+                .dirs
+                .iter()
+                .position(|d| d.lower.trim_end_matches('\\') == target)
+            {
+                if root != 0 && !crate::index::under(&self.dirs[id].lower, &self.dirs[root].lower) {
+                    return Some(vec![]);
+                }
+                root = id;
+                text = "";
+            }
+        }
         let q = Query::parse(text);
         let mut scope = vec![false; self.dirs.len()];
         let mut paths = Vec::with_capacity(scope.len());

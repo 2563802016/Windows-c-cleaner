@@ -77,6 +77,7 @@ pub struct Index {
     pub personal: Vec<usize>,
     pub elapsed: f64,
     pub allowed: Vec<u8>,
+    pub denied: Vec<usize>,
 }
 #[derive(Default)]
 pub(crate) struct Listing {
@@ -344,6 +345,7 @@ impl Index {
                     d.modified = modified;
                     d.system |= d.boundary
                         || excluded(&d.lower, &local, &roam)
+                        || rules::edge_root(&d.lower, &local).is_some()
                         || (s.dirs[id].lower == roots[4] && SYSTEM_PACKAGE.is_match(&name))
                         || (matches!(
                             s.dirs[id].lower.as_str(),
@@ -397,9 +399,17 @@ impl Index {
             .allowed
             .par_iter()
             .enumerate()
-            .filter_map(|(i, &v)| (v != 0 && crate::clean::preflight(&s, i).is_err()).then_some(i))
+            .filter(|(_, v)| **v != 0)
+            .filter_map(|(i, _)| {
+                crate::clean::preflight(&s, i)
+                    .err()
+                    .map(|reason| (i, reason))
+            })
             .collect();
-        for i in refused {
+        for (i, reason) in refused {
+            if reason == "权限不足" {
+                s.denied.push(i)
+            }
             s.allowed[i] = 0;
         }
         for group in &mut s.groups {

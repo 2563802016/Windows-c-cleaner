@@ -20,7 +20,7 @@ public sealed class IndexedFile {
     public string Full {get{return Parent.TrimEnd('\\')+"\\"+Name;}}
     internal readonly int Id;
     internal readonly byte Level;
-    internal bool CacheSelectable;
+    internal bool CacheSelectable,Denied;
     internal IndexedFile(int id,string dir,string name,long size,long created,long stamp,FileAttributes flags,bool system,byte level){
         Id=id;Parent=dir;Name=name;Size=size;Created=DateTime.FromFileTimeUtc(created).Ticks;
         Stamp=DateTime.FromFileTimeUtc(stamp).Ticks;Flags=flags;SystemArea=system||(flags&FileAttributes.System)!=0;Level=level;
