@@ -86,7 +86,8 @@ if (-not $native -or -not (Test-Path -LiteralPath $native)) {
         $native = $cachedDll
     }
 }
-$resArgs = @("/resource:$native,cleanc_engine.dll", "/resource:$xaml,MainWindow.xaml",
+$guide = Join-Path $root '使用说明.txt'
+$resArgs = @("/resource:$guide,Guide.txt", "/resource:$native,cleanc_engine.dll", "/resource:$xaml,MainWindow.xaml",
     "/resource:$root\THIRD-PARTY-NOTICES.txt,THIRD-PARTY-NOTICES.txt", "/resource:$root\LICENSE,LICENSE")
 if (Test-Path $appPng) { $resArgs += "/resource:$appPng,AppIcon.png" }
 

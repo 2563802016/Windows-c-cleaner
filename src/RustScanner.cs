@@ -36,6 +36,10 @@ public partial class Scanner : IDisposable {
         if(n==0)return;
         var files=new List<IndexedFile>(n);
         for(int i=0;i<n;i++)files.Add(Files[reader.ReadInt32()]);
+        foreach(var file in files){
+            file.CacheKind=category;
+            file.CacheNote=reason;
+        }
         var row=new Entry(owner,path,0,category,reason,8,false){
             IsLocation=true,IsProtected=true,CacheMatch=true,OwnerLabel=owner,Evidence=files
         };
@@ -50,8 +54,8 @@ public partial class Scanner : IDisposable {
         bool storeReady=reader.ReadInt32()!=0,review=reader.ReadInt32()!=0;
         bool store=type=="商店应用",external=!path.StartsWith(Root,StringComparison.OrdinalIgnoreCase);
         var app=new Entry(name,path,review||store||size==0?-1:size,review?"登记待核对":external?path.Substring(0,2)+" 软件":type,
-            review?"存在卸载登记，但安装路径未读到。可能已迁移或权限不足。登记位置 "+record.KeyPath:
-            store?"当前用户的商店应用。":"来自安装登记或程序目录，部分应用可能共享文件。",review?8:4,!review&&!external&&!store){
+            review?"未读到安装路径。请保留卸载登记。登记位置 "+record.KeyPath:
+            store?"当前用户的商店应用。":"请通过卸载程序移除软件，保留共享文件。",review?8:4,!review&&!external&&!store){
             Installed=!review,PackageId=store?record.Id:null,External=external,Record=record,StoreReady=storeReady,IsReview=review};
         if(icon.Length>0)RegisteredIcons[name]=icon;
         applications.Add(app);
@@ -110,7 +114,7 @@ public partial class Scanner : IDisposable {
         foreach(var path in Related(app).Paths){
             long size;
             if(Dirs.TryGetValue(path,out size))
-                yield return new Entry(Path.GetFileName(path),path,size,"关联目录","与 "+app.Name+" 的安装路径或数据目录匹配。可能含配置、存档或共享文件，请先核对。",5){IsReview=true};
+                yield return new Entry(Path.GetFileName(path),path,size,"关联目录","与 "+app.Name+" 的安装路径或数据目录匹配。请保留配置、存档和共享文件。",5){IsReview=true};
         }
     }
     void ReadGroup(BinaryReader reader,string[] paths){
@@ -119,11 +123,7 @@ public partial class Scanner : IDisposable {
         int n=reader.ReadInt32();
         var files=new List<IndexedFile>(n);
         for(int i=0;i<n;i++)files.Add(Files[reader.ReadInt32()]);
-        string note=locked?"仅供查看，当前不可清理。":temp?"包含子目录和近期文件。建议保存工作并退出安装程序，再核对清单。":
-            kind=="下载的安装包"?"安装包可能仍有用途，请确认安装已完成且不再需要原件。":
-            kind=="诊断日志"?"排查软件故障时建议保留日志。":
-            kind=="构建缓存"?"可能由多个项目共用，请退出构建工具后再核对。":
-            "清理前请关闭相关软件并核对所选文件。";
+        string note=locked?"受保护，不能清理。":CleanupNote(kind,temp);
         var row=new Entry(owner,path,files.Sum(f=>f.Size),kind,note,locked?8:6){
             OwnerLabel=owner,AuditOnly=!locked,IsProtected=locked,Evidence=files};
         string keyword=kind=="诊断日志"?"日志":kind=="应用缓存"?"缓存":kind;
@@ -134,13 +134,11 @@ public partial class Scanner : IDisposable {
         foreach(var batch in files.Where(f=>f.Level>=2).GroupBy(f=>f.Level)){
             var r=new Rule{Owner=owner,Name=owner+" · "+kind,Root=path,Kind=kind,Why=note,Auto=batch.Key==3,Style=1,
                 Days=batch.Key==3?7:0,TempTree=temp};
-            if(temp&&!r.Auto)r.RecentTemp=true;
             foreach(var file in batch){
                 file.CacheSelectable=kind.EndsWith("缓存",StringComparison.Ordinal);
-                var c=new Candidate{Source=file,Path=file.Full,Bytes=file.Size,Stamp=file.Stamp-DateTime.FromFileTimeUtc(0).Ticks};
-                r.Files.Add(c);
+                r.Files.Add(new Candidate{Source=file,Path=file.Full,Bytes=file.Size,Stamp=file.Stamp-DateTime.FromFileTimeUtc(0).Ticks});
             }
-            var part=r.Row();part.Note=note;row.Parts.Add(part);Pages[0].Add(part);
+            var part=r.Row();row.Parts.Add(part);Pages[0].Add(part);
         }
     }
 
@@ -203,7 +201,7 @@ public partial class Scanner : IDisposable {
                             case 8:owners[ReadText(r)]=ReadText(r);break;
                             case 9:{
                                 string path=paths[r.ReadInt32()];
-                                Review.Add(new Entry(Path.GetFileName(path),path,Dirs[path],"待核对数据","发现缓存、日志或更新目录，没有同名的安装登记。异名软件、便携版及其他盘软件仍可能使用它。不能据此认定已卸载。",6){IsReview=true});
+                                Review.Add(new Entry(Path.GetFileName(path),path,Dirs[path],"待核对数据","建议保留。未找到同名安装记录，无法确认软件已卸载。",6){IsReview=true});
                                 break;
                             }
                             case 13:Files[r.ReadInt32()].Busy=true;break;
@@ -322,7 +320,7 @@ public static partial class Cleaner {
     }
     public static void ExportCsv(string filePath,IEnumerable<Entry> items){
         WriteReport(filePath,false,items.Select(item=>string.Join("\0",new[]{
-            item.Name,item.CategoryLabel,item.IsLocation?item.PathAdvice:item.Advice,item.IsLocation?item.PathSize:item.Display,item.ListBytes.ToString(),
+            item.Name,item.Type,item.IsLocation?item.PathAdvice:item.Advice,item.IsLocation?item.PathSize:item.Display,item.ListBytes.ToString(),
             item.PathSelectable?(item.Selection==null?"部分勾选":item.Selection==true?"已勾选":"未勾选"):"受保护/只读",item.Path,item.IsLocation?"匹配占用 "+item.Display+" · "+item.Note:item.Note
         }.Select(s=>(s??"").Replace('\0',' ')))+"\0"));
     }

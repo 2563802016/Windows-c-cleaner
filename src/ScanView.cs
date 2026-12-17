@@ -21,6 +21,7 @@ public sealed class IndexedFile {
     internal readonly int Id;
     internal readonly byte Level;
     internal volatile bool Removed;
+    internal string CacheNote,CacheKind;
     internal bool CacheSelectable,Denied,Busy;
     internal IndexedFile(int id,string dir,string name,long size,long created,long stamp,FileAttributes flags,bool system,byte level){
         Id=id;Parent=dir;Name=name;Size=size;Created=DateTime.FromFileTimeUtc(created).Ticks;
@@ -93,11 +94,11 @@ public partial class Scanner {
     public int Count, Skipped, Links;
     static string Guide(string path, bool dir) {
         string p = path.ToLowerInvariant();
-        if (p.EndsWith(".vhdx") || p.EndsWith(".vmdk")) return "虚拟磁盘可能保存整个运行环境，请在对应软件内压缩或迁移。";
-        if (p.EndsWith(".iso") || p.EndsWith(".msi") || p.EndsWith(".exe")) return "可能是安装包或运行程序，请先确认用途和来源。";
-        if (p.Contains(@"\downloads")) return "下载内容可能包含个人资料，请确认后手动整理或移到其他盘。";
-        if (p.Contains(@"\program files") || p.Contains(@"\programdata")) return "可能属于已装软件或共享组件，请优先使用应用自带管理工具。";
-        if (Under(path,Local) || Under(path,Roam) || p.Contains(@"\appdata\") || p.Contains(@"\.")) return "可能包含配置、存档或登录信息。只清理能确认用途的缓存。";
+        if (p.EndsWith(".vhdx") || p.EndsWith(".vmdk")) return "建议保留。请在虚拟机软件里压缩或迁移虚拟磁盘。";
+        if (p.EndsWith(".iso") || p.EndsWith(".msi") || p.EndsWith(".exe")) return "运行程序请保留。安装完成且无需重装后，可以删除安装包。";
+        if (p.Contains(@"\downloads")) return "只删除不再需要的下载文件，重要资料请先备份。";
+        if (p.Contains(@"\program files") || p.Contains(@"\programdata")) return "建议保留。请通过软件设置清理或卸载。";
+        if (Under(path,Local) || Under(path,Roam) || p.Contains(@"\appdata\") || p.Contains(@"\.")) return "建议保留设置、存档和登录信息。只清理已识别的缓存。";
         return dir ? "展开目录检查占用，重要文件建议先备份再迁移。" : "请核对文件用途，确认后可手动移到其他盘。";
     }
 
@@ -115,7 +116,7 @@ public partial class Scanner {
             string tag = CI.Equals(parent, bases[4]) ? "商店数据" : (CI.Equals(parent, bases[5]) || CI.Equals(parent, bases[6])) ? "Microsoft" : Path.GetFileName(parent);
             string hint = Guide(dir, true);
             string label = Path.GetFileName(dir);
-            if (CI.Equals(label, "Temp")) hint = "临时目录可能包含正在运行的任务，勿整目录删除。";
+            if (CI.Equals(label, "Temp")) hint = "先保存工作并退出安装程序，再清理临时文件。请勿删除整个目录。";
             Pages[2].Add(new Entry(label, dir, total, tag, hint, 6));
         }
     }

@@ -41,18 +41,18 @@ public class Entry : INotifyPropertyChanged {
     internal string CategoryLabel {get{
         if(!CacheMatch)return Type;
         switch(Type){
-            case "通常可重建":return "通常可重建（删除后，软件一般能重新生成或下载）";
-            case "可重建但可能含隐私":return "可重建但可能含隐私（如能重新生成的私人照片预览）";
-            case "疑似个人信息":return "疑似个人信息（可能有账号、聊天记录或私人文件）";
-            case "用途不明":return "用途不明（不确定删了有什么影响，建议保留）";
-            default:return Type;
+            case "图形和游戏缓存":case "软件和插件下载缓存":return "软件和系统缓存";
+            case "网页内容缓存":case "网页脚本缓存":case "图标和缩略图":return "网页缓存和缩略图";
+            case "账号和登录信息":case "网站数据和离线内容":case "个人文件和存档":return "个人数据";
+            default:return "其他文件";
         }
     }}
     internal void RefreshCacheMatch(){
         Size=Evidence.Sum(f=>f.Size);
         SearchTerms=CategoryLabel+" "+Note+" "+string.Join(" ",Evidence.Select(f=>f.Name));
     }
-    public string LocationType {get{return CacheMatch?Name:Type;}}
+    internal string Purpose;
+    public string LocationType {get{return CacheMatch?Name:Purpose??Type;}}
     public int SelectableCount {get{return !PathSelectable?0:ManualPath?ManualCount:Parts.Sum(p=>p.Rule.Files.Count);}}
     public bool ManualPath {get{return IsLocation && CanManual && Parts.Count==0;}}
     public bool PathSelectable {get{return Selectable || ManualPath;}}
@@ -80,15 +80,12 @@ public class Entry : INotifyPropertyChanged {
         Notify("ShowBulkSelection");Notify("HasManual");Notify("HasOptional");
         Notify("ManualAction");Notify("OptionalAction");Notify("AllAction");Notify("BulkSummary");
     }
-    public bool ManualMarked {get{return ManualPath && Sources[0].Chosen;}}
+    public bool ManualMarked {get{return ManualPath && Chosen;}}
     public bool HasSelection {get{return ManualMarked||Parts.Any(p=>p.Chosen);}}
     public long CheckedBytes {get{return ManualMarked?ManualBytes:Parts.Where(p=>p.Chosen).Sum(p=>p.Size);}}
     public string PathTitle {get{
         if(!IsLocation || Evidence==null)return Path;
-        if(CacheMatch)return Note+"  ·  "+Evidence.Count.ToString("N0")+" 个文件\n"+Path;
-        if(Parts.Any(p=>p.Rule.TempTree))return Path+"   （"+SelectableCount+" 个可选文件，目录共 "+Format(MatchedBytes)+"）";
-        int busy=Evidence.Count(f=>f.Busy||f.Denied);
-        return Path+"   （"+SelectableCount+" 个可选文件"+(busy>0?"，"+busy+" 个需重试":"")+"）";
+        return Note+"  ·  "+Evidence.Count.ToString("N0")+" 个文件\n"+Path;
     }}
     public string PathAdvice {get{return ManualPath?"待确认":Selectable?Advice:"只读";}}
     public string PathSize {get{return CacheMatch?Display:PathSelectable?Format(SelectableBytes):"—";}}
@@ -160,7 +157,7 @@ public class Entry : INotifyPropertyChanged {
     public bool Selectable {get{return CanClean || (Group && Parts.Count>0 && !IsProtected);}}
     public bool? Selection {
         get {if(ManualPath)return ManualMarked;if(!Group)return Chosen; int n=Parts.Count(x=>x.Chosen);return n==0?false:n==Parts.Count?true:(bool?)null;}
-        set {if(!value.HasValue)return; if(ManualPath)Sources[0].Chosen=value.Value;else if(Group){foreach(var p in Parts)p.Chosen=value.Value;}else Chosen=value.Value;RefreshSelection();}
+        set {if(!value.HasValue)return; if(ManualPath)Chosen=value.Value;else if(Group){foreach(var p in Parts)p.Chosen=value.Value;}else Chosen=value.Value;RefreshSelection();}
     }
     public void RefreshSelection(){Notify("Selection");Notify("Subtitle");if(IsBranch)RefreshBulkSelection();}
     public string Subtitle {
@@ -230,7 +227,7 @@ public class Entry : INotifyPropertyChanged {
             if (AuditOnly) return CanManual?"手动删除":"仅供核对";
             if (IsReview) return "核对残留";
             if (MapOnly) return "系统只读";
-            if (IsProtected) return "勿动保护";
+            if (IsProtected) return "禁止清理";
             if (CanClean) return Rule.Auto ? "推荐清理" : "可选清理";
             if (Installed) {
                 return Type == "程序目录" || (Record != null && Record.NoRemove)
@@ -253,7 +250,7 @@ public class Entry : INotifyPropertyChanged {
                 case "展开":case "收起":case "推荐清理":case "显示更多": return "#059669";
                 case "可选清理": return "#B45309";
                 case "按需卸载": return "#047857";
-                case "勿动保护": return "#6E6E73";
+                case "禁止清理": return "#6E6E73";
                 case "建议保留": return "#6E6E73";
                 default: return "#B45309";
             }
@@ -266,7 +263,7 @@ public class Entry : INotifyPropertyChanged {
                 case "展开":case "收起":case "推荐清理":case "显示更多": return "#E8F8F0";
                 case "可选清理": return "#FFF6E5";
                 case "按需卸载": return "#E8F8F0";
-                case "勿动保护": return "#F2F2F7";
+                case "禁止清理": return "#F2F2F7";
                 case "建议保留": return "#F2F2F7";
                 default: return "#FFF6E5";
             }
@@ -275,9 +272,9 @@ public class Entry : INotifyPropertyChanged {
 
     public string Caption {
         get {
-            if(ManualButton)return "可手动选择 "+ManualCount.ToString("N0")+" 个文件。请先核对内容，删除后可能需要重新下载数据或修复软件。";
+            if(ManualButton)return "可手动选择 "+ManualCount.ToString("N0")+" 个文件。确认后会永久删除所选文件。";
             if (Record != null) return Record.Description + "  " + Note;
-            if (Group && Parts.Any(x=>x.Rule.RecentTemp || x.Rule.TempTree))return Note;
+            if (Group && Parts.Any(x=>x.Rule.TempTree))return Note;
             if (Group && Selectable)return "右侧为总占用。勾选仅处理通过规则核验的 "+Parts.Sum(x=>x.Rule.Files.Count).ToString("N0")+" 个文件，其他内容保留。";
             if (CanClean) return Rule.Files.Count.ToString("N0") + " 个文件  ·  " + Note;
             return Note;
@@ -323,15 +320,14 @@ public class Rule {
     public int Style { get; set; }
     public bool TempTree;
     internal bool Individual;
-    internal bool RecentTemp;
     public bool Auto { get; set; }
     public List<Candidate> Files = new List<Candidate>();
 
     public Entry Row() {
-        string note=RecentTemp?Why:(Days==0?"近期":Days+" 天前的") + Kind + "。" + Why;
+        string note=Why;
         return new Entry(Name, Root, Files.Sum(f => f.Bytes), Kind, note, Style, false) {
             Rule = this,
-            Chosen = Auto || TempTree
+            Chosen = Auto
         };
     }
 }

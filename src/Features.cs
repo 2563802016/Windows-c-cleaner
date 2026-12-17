@@ -37,7 +37,7 @@ public partial class MainWindowController {
             if(f.SystemArea)continue;
             row.Rule=new Rule{Owner="文件检索",Root=f.Parent,Auto=false,Individual=true,Kind=f.CacheSelectable?"应用缓存":"手动选择",Days=f.Level==3?7:0};
             row.Rule.Files.Add(new Candidate{Source=f,Path=f.Full,Bytes=f.Size,Stamp=f.Stamp-DateTime.FromFileTimeUtc(0).Ticks});
-            row.Note=f.CacheSelectable?"缓存可能需要重新生成。":"逐个确认文件用途，删除后可能无法恢复。";
+            row.Note=f.CacheNote??"手动删除无法撤销。请先核对文件路径和用途。";
             row.Selection=selectedFiles.ContainsKey(f.Id);
         }
     }
@@ -53,7 +53,7 @@ public partial class MainWindowController {
         B("Similar").Click+=(s,e)=>{showSimilar=!showSimilar;Render();};
         B("Prev").Click+=(s,e)=>{offset=Math.Max(0,offset-PageSize);DisplayFiles();};
         B("Next").Click+=(s,e)=>{if(matched!=null && offset+PageSize<matched.Count)offset+=PageSize;DisplayFiles();};
-        B("Missing").Click+=(s,e)=>ShowListDialog("索引范围与未读明细","已列出系统及隐藏文件。链接只记录自身，离线文件不下载。未读目录无法统计内部文件。硬链接按路径计入逻辑大小，合计可能高于实际磁盘占用。",scan.Unread,false);
+        B("Missing").Click+=(s,e)=>ShowListDialog("索引范围与未读明细","已列出系统及隐藏文件。链接只记录自身，离线文件不下载。未读目录无法统计内部文件。硬链接按路径分别统计，同一份数据会重复计入。",scan.Unread,false);
         B("MapDepth").Click+=(s,e)=>{nested=!nested;Draw();};
         Find<ComboBox>("FileKind").SelectionChanged+=(s,e)=>{if(page==7&&ready)Render();};
         Find<TextBox>("PageInput").KeyDown+=(s,e)=>{
@@ -179,23 +179,23 @@ public partial class MainWindowController {
         return scan.Pages[1];
     }
     IEnumerable<SheetLine> RegistrationHints(Entry x){
-        return scan.Related(x).Hints.Select(h=>new SheetLine("同名软件设置（只读，可能共享）    "+h));
+        return scan.Related(x).Hints.Select(h=>new SheetLine("同名软件设置（只读）    "+h));
     }
     void Inspect(Entry x){
         if(x.ManualPath){
-            if(ShowListDialog("待确认文件",x.Name+"  ·  "+x.Type+"  ·  "+x.SelectableCount+" 个文件  ·  "+x.PathSize,
+            if(ShowListDialog("待确认文件",x.Name+"  ·  "+x.LocationType+"  ·  "+x.SelectableCount+" 个文件  ·  "+x.PathSize+"\n"+x.Note,
                 scan.ManualList(x).Select(f=>SheetLine.File(f,"需确认")),true,"选文件"))ManualDelete(x);
             return;
         }
         if(x.IsLocation){
             var filesForCleanup=x.Evidence.OrderByDescending(f=>f.Size);
             if(x.CacheMatch){
-                ShowListDialog(x.Name+" · 缓存明细",x.CategoryLabel+"\n"+x.Note+"\n"+x.Evidence.Count.ToString("N0")+" 个文件  ·  "+x.Display+"  ·  仅根据文件名和所在文件夹判断",
+                ShowListDialog(x.Name+" · 缓存明细",x.Note+"\n"+x.Evidence.Count.ToString("N0")+" 个文件  ·  "+x.Display+"  ·  本页只读，能勾选的文件在「全部」里",
                     filesForCleanup.Select(f=>SheetLine.File(f,"只读")),false);
                 return;
             }
-            if(ShowListDialog("文件明细",x.Name+"  ·  "+x.Type+"  ·  "+x.SelectableCount+" 个可清理文件  ·  "+x.PathSize,
-                filesForCleanup.Select(f=>SheetLine.File(f,"可清理")),true,"核对可清理文件"))SelectRemaining(x.Parts);
+            if(ShowListDialog("文件明细",x.Name+"  ·  "+x.Type+"  ·  "+x.SelectableCount+" 个文件  ·  "+x.PathSize+"\n"+x.Note,
+                filesForCleanup.Select(f=>SheetLine.File(f,"可清理")),true,"选择清理项"))SelectRemaining(x.Parts);
             return;
         }
         var rows=x.Group?x.Sources:x.AuditOnly?new List<Entry>{x}:scan.ReviewFor(x).ToList();
@@ -215,10 +215,10 @@ public partial class MainWindowController {
         }
         var files=scan.InspectFiles(dirs).Concat(exact).OrderByDescending(f=>f.Size).ToList();
         string note=x.Name+"    ·    "+files.Count.ToString("N0")+" 个文件    ·    "+Entry.Format(files.Sum(f=>f.Size))+
-            "\n按安装位置和同名目录匹配，可能含其他程序或个人数据。只允许进一步核对符合清理规则的缓存。";
+            "\n请保留共享文件和个人数据。只勾选单独列出的清理项。";
         if(x.Group)note=x.Name+"    ·    总占用 "+x.Display+"    ·    可清理 "+Entry.Format(safe.Sum(y=>y.Size))+"。其余内容保留。";
         if(x.CanManual)note=x.Name+"    ·    "+files.Count+" 个文件    ·    可手动选择 "+x.ManualCount+" 个。请在该项的「手动删除」中单独勾选。";
-        if(ShowListDialog(x.Group?"文件明细":"关联文件与残留",note,header.Concat(files.Select(f=>SheetLine.File(f,eligible.Contains(f.Full)?"可清理":scan.Permits(x,f)?"手动选择":"保留"))),safe.Count>0,"核对可清理文件"))
+        if(ShowListDialog(x.Group?"文件明细":"关联文件与残留",note,header.Concat(files.Select(f=>SheetLine.File(f,eligible.Contains(f.Full)?"可清理":scan.Permits(x,f)?"手动选择":"保留"))),safe.Count>0,"选择清理项"))
             SelectRemaining(safe);
     }
     void SelectRemaining(List<Entry> groups){
@@ -228,13 +228,13 @@ public partial class MainWindowController {
         var note=new Border{
             Background=Color("#F5F5F7"), CornerRadius=new CornerRadius(9),
             Padding=new Thickness(14,10,14,10), Margin=new Thickness(0,0,0,12),
-            Child=new TextBlock{Text="只选择已确认不需要的缓存和诊断日志。下一步将列出文件供最终确认。",Foreground=Color("#1D1D1F"),FontSize=12.5,TextWrapping=TextWrapping.Wrap}
+            Child=new TextBlock{Text="勾选要清理的文件。排查故障时请保留诊断日志。",Foreground=Color("#1D1D1F"),FontSize=12.5,TextWrapping=TextWrapping.Wrap}
         };
         DockPanel.SetDock(note,Dock.Top);panel.Children.Add(note);
         var foot=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,14,0,0)};
         DockPanel.SetDock(foot,Dock.Bottom);panel.Children.Add(foot);
         var cancel=new Button{Content="取消",IsCancel=true,IsDefault=true,Height=32,Padding=new Thickness(18,0,18,0)};
-        var next=new Button{Content="核对文件",IsEnabled=false,Style=(Style)Window.Resources["PrimaryBtn"],Height=32,Padding=new Thickness(18,0,18,0),Margin=new Thickness(10,0,0,0)};
+        var next=new Button{Content="继续",IsEnabled=false,Style=(Style)Window.Resources["PrimaryBtn"],Height=32,Padding=new Thickness(18,0,18,0),Margin=new Thickness(10,0,0,0)};
         foot.Children.Add(cancel);foot.Children.Add(next);
         var box=new Border{Background=Color("#FFFFFF"),BorderBrush=Color("#E5E5EA"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Padding=new Thickness(4)};
         var options=new StackPanel();

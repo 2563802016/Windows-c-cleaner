@@ -17,7 +17,7 @@ public partial class MainWindowController {
         lines.Add(new SheetLine("将复查以下 C 盘位置中已索引的文件"));
         lines.AddRange(roots.Select(p=>new SheetLine(p,p)));
         lines.AddRange(before.Select(y=>new SheetLine(y.Display+"   "+y.Path,y.Path)));
-        string note=(x.StoreReady?"将移除当前用户的应用和本地应用数据。":"请在原厂向导中完成卸载。向导可能删除软件数据。")+
+        string note=(x.StoreReady?"将移除当前用户的应用和本地应用数据。":"请在卸载向导中确认是否保留软件数据。")+
             "请先保存工作并备份重要资料。结束后自动复查已知缓存，不自动删除残留。";
         if(!ShowListDialog("卸载 "+x.Name,note,lines,true,x.StoreReady?"确认卸载":"打开原厂卸载程序"))return;
         x.CheckPaths=roots;
@@ -65,7 +65,7 @@ public partial class MainWindowController {
         FinishReview(app,present,missingRoots);
     }
     void FinishReview(Entry app,bool? present,HashSet<string> missingRoots){
-        string status=present==true?"登记仍在，可能取消或尚未完成。":present==false?"原安装登记已移除。":"无法确认卸载状态。";
+        string status=present==true?"卸载登记仍在，尚未确认卸载成功。":present==false?"原安装登记已移除。":"无法确认卸载状态。";
         if(removalExit!=0)status+=" 返回码 "+removalExit+"。";
         var related=scan.ReviewFor(app).Where(e=>!missingRoots.Contains(e.Path)).ToList();
         var caches=scan.ProductCaches(app);

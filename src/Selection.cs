@@ -10,6 +10,23 @@ public partial class Scanner {
     public readonly List<Entry> Optional=new List<Entry>();
     public readonly List<Entry> AppLocations=new List<Entry>();
     public readonly List<Entry> Recommended=new List<Entry>();
+    static string CleanupNote(string type,bool oldTemp=false){
+        if(type.EndsWith("旧版",StringComparison.Ordinal))return "可以清理旧版本。仍在使用的版本会跳过。";
+        switch(type){
+            case "诊断日志":case "崩溃转储":return "可以清理。不影响软件使用，删除后会失去排错记录。";
+            case "临时文件":return oldTemp?"可以清理。只删除 7 天以上的旧临时文件。":"保存工作、完成安装后再清理，避免中断任务。";
+            case "系统临时文件":return "系统更新和软件安装完成后再清理。";
+            case "更新下载包":return "Windows 更新完成后可以清理，系统会按需重新下载。";
+            case "安装包缓存":return "建议保留。软件更新、修复和卸载时要用。";
+            case "下载的安装包":return "安装完成后可以删除，不影响已安装的软件。重装时需要安装包。";
+            case "未完成下载":return "删除后不能继续下载，需从头重下。";
+            case "更新与安装":return "建议保留。安装和更新时要用。";
+            case "并存旧版本":return "建议保留。删除仍在使用的版本会影响软件启动。";
+            case "构建缓存":return "删除后要重新下载项目依赖，离线构建时请保留。";
+            case "日志待核对":return "建议保留。无法确认这些文件只用于排错。";
+            default:return "建议保留。仅凭文件名和路径无法确认用途。";
+        }
+    }
     Entry Location(Entry source,List<Entry> parts,List<IndexedFile> review=null){
         // Keep shared check states, but expose only this row's files.
         var files=review??parts.SelectMany(x=>x.Rule.Files).Select(x=>x.Source).ToList();
@@ -21,20 +38,22 @@ public partial class Scanner {
         if(parts.Any(p=>p.Rule.TempTree)){
             long occupied;
             row.MatchedBytes=Dirs.TryGetValue(row.Path,out occupied)?occupied:source.Size;
-            row.Note="已包含子目录。占用中、只读或未通过核验的文件不参与勾选。";
+            row.Note=CleanupNote(source.Type,true);
         }
+        var first=files[0];
+        if(first.CacheKind!=null&&files.All(f=>f.CacheKind==first.CacheKind))row.Purpose=first.CacheKind;
+        if(first.CacheNote!=null&&files.All(f=>f.CacheNote==first.CacheNote))row.Note=first.CacheNote;
+        else if(parts.Count>0&&parts.All(p=>p.Rule.Auto)&&source.Type.EndsWith("缓存",StringComparison.Ordinal))
+            row.Note="可以清理。只删除可重新生成的缓存，不影响登录、插件和个人文件。";
+        row.SearchTerms+=" "+row.Purpose;
         manualFiles[row]=new HashSet<IndexedFile>(files);
         row.ManualCount=files.Count;
         if(review!=null){
             row.ManualBytes=row.Size;
             row.SearchTerms+=" 待确认 需确认";
-            if(source.Type.EndsWith("旧版",StringComparison.Ordinal))row.Note="旧版本可能仍在使用，关闭相关软件后再确认。共享文件不一定能释放对应大小。";
-            else if(source.Type=="系统临时文件")row.Note="包含子目录中的临时文件。请确认系统更新和软件安装已完成。";
-            else if(source.Type=="安装包缓存")row.Note="删除可能影响软件修复、更新和卸载，请确认原始安装包可用。";
-            else if(source.Type=="更新下载包")row.Note="仅在 Windows 更新完成后清理。系统可能会重新下载。";
-            else if(source.Type!="下载的安装包")row.Note="请确认文件不再需要。";
+            if(source.Type=="临时文件")row.Note=first.CacheNote??CleanupNote(source.Type);
             int busy=files.Count(f=>f.Busy),denied=files.Count(f=>f.Denied);
-            if(busy+denied>0)row.Note+=" 扫描时占用 "+busy+" 个，权限受限 "+denied+" 个。清理时重试。";
+            if(busy+denied>0)row.Note+=" "+(busy+denied)+" 个需重试。";
             foreach(var file in review)file.CacheSelectable=source.Type=="应用缓存"||source.Type=="缩略图缓存"||source.Type=="图标缓存"||source.Type=="DirectX 缓存";
         }
         return row;
@@ -42,6 +61,12 @@ public partial class Scanner {
     internal void IndexLocations(){
         foreach(var source in CacheAudit.Where(e=>!e.IsProtected)){
             if(source.Parts.Count!=0){
+                foreach(var part in source.Parts){
+                    var messages=part.Rule.Files.Select(c=>c.Source.CacheNote).Distinct().Take(2).ToList();
+                    if(messages.Count==1&&messages[0]!=null)part.Note=messages[0];
+                    else if(part.Rule.Auto&&source.Type.EndsWith("缓存",StringComparison.Ordinal))
+                        part.Note="可以清理。不影响登录、插件和个人文件。";
+                }
                 var all=Location(source,source.Parts);
                 AppLocations.Add(all);
                 var recommended=source.Parts.Where(e=>e.Rule.Auto).ToList();
@@ -51,11 +76,12 @@ public partial class Scanner {
             }
             // One directory can contain both standard and review-only files.
             // Never let a regular checkbox include files requiring confirmation.
-            var review=source.Evidence.Where(f=>f.Level==1&&!f.SystemArea).ToList();
-            if(review.Count==0)continue;
-            var manual=Location(source,new List<Entry>(),review);
-            AppLocations.Add(manual);
-            Optional.Add(manual);
+            // Keep each optional data type independent even when it shares a path.
+            foreach(var batch in source.Evidence.Where(f=>f.Level==1&&!f.SystemArea).GroupBy(f=>new {f.CacheKind,f.CacheNote})){
+                var manual=Location(source,new List<Entry>(),batch.ToList());
+                AppLocations.Add(manual);
+                Optional.Add(manual);
+            }
         }
     }
     // Update the live view only. Never renumber files or grant new delete permissions.
@@ -104,10 +130,10 @@ public partial class Scanner {
             row.Parts.RemoveAll(EmptyPart);
             row.Size=row.Evidence.Sum(f=>f.Size);
             row.ManualCount=row.Evidence.Count;
-            if(manual){row.ManualBytes=row.Size;row.Sources[0].Chosen=false;}
+            if(manual){row.ManualBytes=row.Size;row.Chosen=false;}
             if(row.ManualCount==0)manualFiles.Remove(row);
             else manualFiles[row].RemoveWhere(f=>f.Removed);
-            row.SearchTerms=row.Sources[0].Keywords+" "+string.Join(" ",row.Evidence.Select(f=>f.Name))+(manual?" 待确认 需确认":"");
+            row.SearchTerms=row.Sources[0].Keywords+" "+row.Purpose+" "+string.Join(" ",row.Evidence.Select(f=>f.Name))+(manual?" 待确认 需确认":"");
         }
         foreach(var list in new[]{CacheAudit,AppLocations,Recommended,Optional})
             list.RemoveAll(e=>e.Evidence.Count==0);

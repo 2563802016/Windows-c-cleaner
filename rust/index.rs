@@ -269,7 +269,7 @@ impl Index {
         (self.dirs[f.dir].system
             && !self.review_system.contains(&i)
             && !self.old_edge.contains_key(&i)
-            && !(self.allowed.get(i) == Some(&rules::OPTIONAL) && rules::shell_cache(self, i)))
+            && !(self.allowed.get(i).is_some_and(|&n| n >= rules::OPTIONAL) && rules::shell_cache(self, i)))
             || self.app_core.get(i) == Some(&true)
             || f.flags & (rules::BLOCK | 0x80000000) != 0
             || (f.dir == 0 && (BOOT_FILE.is_match(&f.name) || f.name.starts_with('$')))

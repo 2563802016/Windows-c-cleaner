@@ -183,13 +183,13 @@ fn publish(idx: &Index, emit: Emit) -> Option<()> {
                 index::env_path("APPDATA"),
                 "当前用户的应用数据",
                 "用户数据保护",
-                "可能包含账号、聊天记录和偏好。仅单独列出的缓存可以选择清理。",
+                "建议保留账号、聊天记录和设置。只清理单独列出的缓存。",
             ),
             (
                 index::env_path("ProgramData"),
                 "共享应用数据",
                 "共享目录保护",
-                "可能包含共享配置、硬件数据和安装资源，仅展示占用。",
+                "建议保留。多个软件共用此目录，不能整目录清理。",
             ),
         ];
         for (path, name, kind, note) in guards {

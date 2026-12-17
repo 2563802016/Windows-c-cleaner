@@ -804,19 +804,25 @@
       <DockPanel>
         <!-- App Identity -->
         <StackPanel DockPanel.Dock="Top" Margin="16,15,16,14">
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <DockPanel VerticalAlignment="Center">
+            <Button DockPanel.Dock="Right" Name="GuideBtn" Style="{StaticResource SoftGreenBtn}" Padding="7,5" Height="28" ToolTip="查看使用说明">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Path Width="13" Height="13" Stretch="Uniform" Stroke="#047857" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M12,6 C9,4 5,4 2,5 V19 C5,18 9,18 12,20 C15,18 19,18 22,19 V5 C19,4 15,4 12,6 V20"/>
+                <TextBlock Text="使用说明" Margin="4,0,0,0" FontSize="11.5"/>
+              </StackPanel>
+            </Button>
             <Image Name="BrandImg" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
             <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
               <TextBlock Text="CleanC" FontWeight="Bold" FontSize="14" Foreground="#1D1D1F"/>
               <TextBlock Text="C 盘空间助手" FontSize="10.5" Foreground="#86868B"/>
             </StackPanel>
-          </StackPanel>
+          </DockPanel>
         </StackPanel>
 
         <!-- Sidebar Bottom Feedback, Update & Security Status -->
         <StackPanel DockPanel.Dock="Bottom" Margin="10,6,10,16">
           <Border Height="1" Background="#E5E5EA" Margin="4,0,4,10"/>
-          <Button Name="UpdateBtn" Style="{StaticResource NavBtn}" Margin="0,0,0,2" ToolTip="检查并下载局内版本更新">
+          <Button Name="UpdateBtn" Style="{StaticResource NavBtn}" Margin="0,0,0,2" ToolTip="检查版本更新">
             <DockPanel LastChildFill="True">
               <Border DockPanel.Dock="Right" Name="UpdateBadge" Background="#EFEFF4" CornerRadius="5" Padding="6,1.5" Visibility="Visible" VerticalAlignment="Center">
                 <TextBlock Name="UpdateBadgeText" Text="v1.0.0" FontSize="10" FontWeight="SemiBold" Foreground="#6E6E73"/>
@@ -1229,7 +1235,7 @@
                       <Button DockPanel.Dock="Left" Tag="selectOptional" Content="{Binding OptionalAction}" Visibility="{Binding HasOptional,Converter={StaticResource vis}}" Style="{StaticResource SoftGreenBtn}" Margin="0,0,6,0"
                               ToolTip="只切换本软件当前筛选结果中的可选清理文件，保留推荐项的选择。"/>
                       <Button DockPanel.Dock="Left" Tag="selectAll" Content="{Binding AllAction}" Style="{StaticResource MiniBtn}" Padding="11,4.5" Margin="0,0,12,0"
-                              ToolTip="切换本软件当前筛选结果中的所有项目，包括待确认项。"/>
+                              ToolTip="全选本组，包括个人数据和待确认项。"/>
                       <TextBlock Text="{Binding BulkSummary}" VerticalAlignment="Center" FontSize="11.5" Foreground="#61616B" TextTrimming="CharacterEllipsis"/>
                     </DockPanel>
                   </Border>

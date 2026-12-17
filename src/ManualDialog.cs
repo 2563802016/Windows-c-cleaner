@@ -12,7 +12,7 @@ public partial class MainWindowController {
     List<IndexedFile> ChooseManual(Entry row){
         var files=scan.ManualList(row);
         if(files.Count==0)return null;
-        string title="手动删除 · "+row.Name;
+        string title="自选文件 · "+row.Name;
         var dialog=CreateSheet(title,Math.Min(850,Window.ActualWidth-40),Math.Min(590,Window.ActualHeight-36),true);
         dialog.MinWidth=615;dialog.MinHeight=380;
 
@@ -24,7 +24,7 @@ public partial class MainWindowController {
             CornerRadius=new CornerRadius(9),Background=Color("#FFF6E5"),BorderBrush=Color("#F4D9AE"),BorderThickness=new Thickness(1),
             Padding=new Thickness(14,11,14,11),
             Child=new TextBlock{Foreground=Color("#92400E"),FontSize=12.5,TextWrapping=TextWrapping.Wrap,LineHeight=19,
-                Text="请先关闭相关软件。手动删除可能导致应用无法启动、登录失效或个人数据丢失，确认后将永久删除。\n仅列出可手动选择的文件。点击行即可勾选，变更筛选关键词会重置当前勾选。"}};
+                Text=row.Note+"\n只显示本组可清理的文件。\n点击文件即可勾选。更改筛选词会清空勾选。"}};
         header.Children.Add(banner);
 
         var tools=new DockPanel{Margin=new Thickness(0,12,0,12)};
@@ -53,7 +53,7 @@ public partial class MainWindowController {
 
         var footer=new DockPanel{Margin=new Thickness(0,14,0,0)};
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
-        var next=new Button{Content="核对删除清单",IsEnabled=false,Style=(Style)Window.Resources["DangerBtn"],Height=32,Padding=new Thickness(18,0,18,0),Margin=new Thickness(10,0,0,0)};
+        var next=new Button{Content="清理所选",IsEnabled=false,Style=(Style)Window.Resources["DangerBtn"],Height=32,Padding=new Thickness(18,0,18,0),Margin=new Thickness(10,0,0,0)};
         DockPanel.SetDock(next,Dock.Right);footer.Children.Add(next);
         var cancel=new Button{Content="取消",IsCancel=true,Height=32,Padding=new Thickness(18,0,18,0)};
         DockPanel.SetDock(cancel,Dock.Right);footer.Children.Add(cancel);
@@ -109,8 +109,8 @@ public partial class MainWindowController {
             var picked=ChooseManual(row);
             if(picked==null || picked.Count==0)return;
             string msg="即将永久删除 "+picked.Count.ToString("N0")+" 个文件，共 "+Entry.Format(picked.Sum(f=>f.Size))+
-                "。此操作不能撤销，可能损坏软件或丢失个人数据。请确认下方路径并自行承担风险。";
-            if(!ShowListDialog("手动删除 · 最后确认",msg,picked.Select(f=>SheetLine.File(f)),true,"我已了解风险，永久删除"))return;
+                "。此操作无法撤销。\n"+row.Note;
+            if(!ShowListDialog("确认清理",msg,picked.Select(f=>SheetLine.File(f)),true,"确认清理"))return;
             await DeleteConfirmed(picked.Select(f=>new DeleteItem{Row=row,File=f}));
         }catch(Exception ex){ShowInfoDialog("手动删除未完成",ex.Message);}
     }

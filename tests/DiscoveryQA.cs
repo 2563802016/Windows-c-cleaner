@@ -71,7 +71,7 @@ class QA {
    var scan=(Scanner)p.GetType().GetField("scan",flags).GetValue(p);
    Console.WriteLine("cache {0} entries, {1}, normal {2}, direct {3}, store {4}",scan.CacheAudit.Count,Entry.Format(scan.CacheAudit.Sum(x=>x.Size)),Entry.Format(scan.Pages[0].Where(x=>x.CanClean).Sum(x=>x.Size)),scan.Pages[1].Count(x=>x.CanUninstall),scan.Pages[1].Count(x=>x.StoreReady));
    var all=scan.Pages[0].Where(e=>e.CanClean).SelectMany(e=>e.Rule.Files).ToList();
-   if(all.Count!=all.Select(x=>x.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() || scan.Pages[0].Any(e=>e.CanClean && !e.Rule.Auto && !e.Rule.TempTree && e.Chosen)) throw new Exception("overlap");
+   if(all.Count!=all.Select(x=>x.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() || scan.Pages[0].Any(e=>e.CanClean && e.Rule.Auto!=e.Chosen)) throw new Exception("overlap");
    Console.WriteLine("unique "+all.Count+" selected "+Entry.Format(scan.Pages[0].Where(e=>e.Chosen).Sum(e=>e.Size)));
    var members=scan.Groups.SelectMany(x=>x.Parts).ToList();
    if(members.Count!=members.Distinct().Count()||members.Sum(x=>x.Size)!=scan.Pages[0].Where(x=>x.CanClean).Sum(x=>x.Size)||scan.Groups.Any(x=>x.IsProtected&&x.Parts.Count>0))throw new Exception("inconsistent");
@@ -90,9 +90,17 @@ class QA {
    Check(scan.AppLocations.Where(x=>x.Evidence.Any(f=>f.Full==locked)).All(x=>x.ManualPath&&!x.ManualMarked),"busy sample not preselected");
    Check(scan.Files.Any(x=>x.Full==locked),"locked file still indexed");
    Check(chips.Children.Cast<Button>().Select(x=>x.Content as string).SequenceEqual(new[]{"全部","推荐","可选","缓存分析"}),"cleanup and analysis filters");
+   var previewGuide=w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
+       var dialog=w.OwnedWindows.Cast<Window>().Single();
+       dialog.UpdateLayout();
+       if(args.Length>0)SaveScreen(dialog,args[0]+".guide.png");
+       dialog.Close();
+   }));
+   ((Button)w.FindName("GuideBtn")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   Check(previewGuide.Status==DispatcherOperationStatus.Completed,"top left guide opens and closes");
    filter(3);
    var analysis=list.Items.Cast<Entry>().ToList();
-   Check(analysis.All(b=>b.Name.Contains("（")&&b.Name.EndsWith("）")),"each cache category has an inline explanation");
+   Check(analysis.All(b=>b.Children.All(c=>!string.IsNullOrEmpty(c.Note))),"cache advice is visible");
    foreach(var branch in analysis)Console.WriteLine("Analysis {0} {1} {2}",branch.Name,branch.Type,branch.Display);
    Check(analysis.Count>0 && analysis.All(b=>b.IsBranch&&b.Size==b.Children.Sum(c=>c.Size)&&!b.ShowBulkSelection),"analysis totals include read-only matches");
    Check(analysis.All(b=>b.RowType==b.Children.Sum(c=>c.Evidence.Count).ToString("N0")+" 个文件") &&
@@ -101,11 +109,11 @@ class QA {
    var analyzed=scan.CacheAnalysis.SelectMany(c=>c.Evidence).ToList();
    Check(analyzed.Count==analyzed.Distinct().Count(),"cache matches counted once");
    var sampleCache=scan.CacheAnalysis.Where(x=>x.Path==Path.Combine(folder,@"payload\a\b\Cache")).ToList();
-   Check(sampleCache.Any(x=>x.Type=="疑似个人信息"&&x.Size==27)&&sampleCache.Any(x=>x.Type=="用途不明"&&x.Size==11),"mixed directory split by file");
+   Check(sampleCache.Any(x=>x.Type=="账号和登录信息"&&x.Size==27)&&sampleCache.Any(x=>x.Type=="未识别的文件"&&x.Size==11),"mixed directory split by file");
    string exportPath=Path.Combine(folder,"analysis.csv");
    Cleaner.ExportCsv(exportPath,sampleCache);
    string csv=File.ReadAllText(exportPath);
-   Check(sampleCache.All(x=>csv.Contains(x.Type+"（")&&csv.Contains(",只读,"+x.Display+","+x.Size+",")),"analysis export includes explanation and actual sizes");
+   Check(sampleCache.All(x=>csv.Contains(x.Type)&&csv.Contains(x.Note)&&csv.Contains(",只读,"+x.Display+","+x.Size+",")),"analysis export includes explanation and actual sizes");
    save("analysis");
    double originalWidth=w.Width;
    w.Width=w.MinWidth;
@@ -124,12 +132,31 @@ class QA {
    Check(scan.AppLocations.SelectMany(c=>c.Evidence??new System.Collections.Generic.List<IndexedFile>()).Any(f=>f.Full==Path.Combine(folder,@"payload\a\b\Cache\entry.bin")),"unregistered application's nested cache in list");
    var visibleFiles=scan.AppLocations.SelectMany(x=>x.Evidence).ToList();
    var userTemp=scan.AppLocations.Where(x=>x.Parts.Any(t=>t.Rule.TempTree)).ToList();
-   Check(userTemp.All(x=>x.Selection==true&&x.CheckedBytes==x.Size),"all eligible user Temp files selected by default");
+   Check(userTemp.All(x=>x.Parts.All(t=>t.Chosen==t.Rule.Auto)),"only old temporary files selected by default");
    Console.WriteLine("User Temp "+string.Join(", ",userTemp.Select(x=>x.SelectableCount+" / "+x.PathSize+" of "+Entry.Format(x.MatchedBytes))));
    var reviews=scan.AppLocations.Where(x=>x.ManualPath).ToList();
    var reviewFiles=reviews.SelectMany(x=>x.Evidence).ToList();
    Check(visibleFiles.Count==all.Count+reviewFiles.Count && visibleFiles.Distinct().Count()==visibleFiles.Count && !all.Select(c=>c.Path).Except(visibleFiles.Select(f=>f.Full),StringComparer.OrdinalIgnoreCase).Any(),"every eligible file listed exactly once");
    Check(reviews.All(x=>x.Selection==false&&scan.Optional.Contains(x)&&!scan.Recommended.Contains(x)),"review files start unchecked");
+   var personal=reviews.Single(x=>x.Evidence.Any(f=>f.Full==Path.Combine(folder,@"payload\a\b\Cache\Cookies")));
+   var other=reviews.Single(x=>x.Evidence.Any(f=>f.Full==Path.Combine(folder,@"payload\a\b\Cache\entry.bin")));
+   Check(personal!=other&&personal.CanManual&&personal.Selection==false&&scan.Optional.Contains(personal)&&!scan.Recommended.Contains(personal),"personal data is optional and off by default");
+   filter(2);
+   save("optional");
+   Check(list.Items.Cast<Entry>().SelectMany(x=>x.Children).Contains(personal),"personal data visible under optional");
+   personal.Selection=true;
+   filter(0);
+   Check(personal.ManualMarked&&!other.ManualMarked&&list.Items.Cast<Entry>().SelectMany(x=>x.Children).Contains(personal),"all and optional share the exact selection without selecting neighbouring files");
+   ((Button)w.FindName("SelectAuto")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   Check(!personal.ManualMarked,"recommended clears personal selection");
+   Check(!personal.Evidence.Intersect(scan.Recommended.SelectMany(x=>x.Evidence)).Any(),"no personal files in recommended");
+   Check(personal.Note.Contains("登录")&&personal.Note.Contains("删除"),"personal row explains the consequence");
+   filter(1);
+   Check(list.Items.Cast<Entry>().All(b=>b.IsBranch&&b.Children.All(x=>!x.ManualPath&&x.Parts.All(t=>t.Rule.Auto))),"recommended contains only automatic files grouped by application");
+   var suspicious=scan.Recommended.SelectMany(x=>x.Evidence).Where(f=>System.Text.RegularExpressions.Regex.IsMatch(f.Full,@"(?i)\\(Cookies|Login Data|History|Bookmarks|Sessions|Extensions|Storage|Shared Dictionary|IndexedDB|Service Worker|Local Storage|Local Extension Settings)(\\|$)")).ToList();
+   Check(suspicious.Count==0,"sign-in, extensions and offline data excluded from recommended");
+   save("recommended");
+   filter(0);
    var temp=scan.AppLocations.Where(x=>x.Type=="临时文件").ToList();
    Console.WriteLine("Review rows {0} files {1}, Temp rows {2} files {3}",reviews.Count,reviewFiles.Count,temp.Count,temp.Sum(x=>x.SelectableCount));
    if(userTemp.Count>0){
@@ -151,6 +178,14 @@ class QA {
    for(int n=0;n<40&&!top.Any(b=>b.Name!="Windows"&&b.AppIcon!=null);n++)await System.Threading.Tasks.Task.Delay(200);
    Console.WriteLine("Application icons "+top.Count(b=>b.AppIcon!=null));
    save("compact");
+   box.Text="用户缓存";w.UpdateLayout();
+   var userCache=list.Items.Cast<Entry>().FirstOrDefault(e=>e.Name=="用户缓存");
+   if(userCache!=null){
+       p.GetType().GetMethod("ToggleBranch",flags).Invoke(p,new object[]{userCache});
+       save("usercache");
+       p.GetType().GetMethod("ToggleBranch",flags).Invoke(p,new object[]{userCache});
+   }
+   box.Clear();
    top=list.Items.Cast<Entry>().ToList();
    var tempRoot=top.SingleOrDefault(x=>x.Name=="临时文件");
    if(tempRoot!=null){
@@ -163,7 +198,7 @@ class QA {
    var win=top.SingleOrDefault(x=>x.Name=="Windows");
    if(win!=null){
        Console.WriteLine("Windows "+win.Display+" "+string.Join(", ",win.Children.Select(c=>c.Type+" "+c.SelectableCount)));
-       Check(win.AppIcon!=null&&win.Children.All(x=>x.PathSelectable&&x.Selection==false),"Windows icon and optional cache");
+       Check(win.AppIcon!=null&&win.Children.All(x=>x.PathSelectable&&x.Selection==x.Parts.Any(t=>t.Rule.Auto)),"Windows icon and recommended caches");
        list.ScrollIntoView(win);w.UpdateLayout();
        var row=(FrameworkElement)list.ItemContainerGenerator.ContainerFromItem(win);
        Console.WriteLine("Collapsed height "+row.ActualHeight);
@@ -176,6 +211,7 @@ class QA {
        Check(sample.CheckedBytes==sample.Size&&sample.Size>0,"Windows cache selection");
        sample.Selection=false;
        var bulk=p.GetType().GetMethod("ToggleBulkSelection",flags);
+       foreach(var child in win.Children)child.Selection=false;
        bulk.Invoke(p,new object[]{win,"selectAll"});
        Check(win.AllMarked&&win.Children.Sum(x=>x.CheckedBytes)==win.Size,"select all Windows cache");
        bulk.Invoke(p,new object[]{win,"selectAll"});

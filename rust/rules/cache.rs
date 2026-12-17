@@ -1,4 +1,4 @@
-//! Metadata-only inventory. A match never grants cleanup permission.
+//! File purpose and impact. Only previously eligible files can enter quick cleanup.
 use super::*;
 
 pub(crate) struct Match {
@@ -9,32 +9,57 @@ pub(crate) struct Match {
     pub files: Vec<usize>,
 }
 
-const REBUILD: &str = "通常可重建";
-const PERSONAL: &str = "疑似个人信息";
-const MIXED: &str = "可重建但可能含隐私";
-const UNKNOWN: &str = "用途不明";
+const PERSONAL: &str = "个人文件和存档";
+const ACCOUNT: &str = "账号和登录信息";
+const SITE: &str = "网站数据和离线内容";
+const PLUGIN: &str = "插件和插件设置";
+const RUNTIME: &str = "软件运行文件";
+const UNKNOWN: &str = "未识别的文件";
+const WEB: &str = "网页内容缓存";
+const SCRIPT: &str = "网页脚本缓存";
+const GRAPHICS: &str = "图形和游戏缓存";
+const DOWNLOAD: &str = "软件和插件下载缓存";
+const PREVIEW: &str = "图标和缩略图";
 type Finding = (&'static str, &'static str);
 
-fn private_store(path: &str) -> Option<&'static str> {
-    if re!(r"\\(?:indexeddb|local storage|session storage|cachestorage|service worker\\cachestorage|storage\\default)(?:\\|$)").is_match(path) {
-        Some("网站保存在电脑上的数据，删除后可能要重新登录，离线内容也可能丢失")
+fn private_store(path: &str) -> Option<Finding> {
+    if re!(r"\\(?:storage\\ext|extensions|extension state|local extension settings|sync extension settings|managed extension settings|extension rules|extension cookies)(?:\\|$)").is_match(path) {
+        Some((PLUGIN, "建议保留。删除后插件或设置会丢失。"))
+    } else if re!(r"\\(?:indexeddb|local storage|session storage|cachestorage|service worker|storage\\default|file system|webstorage|sharedstorage)(?:\\|$)").is_match(path) {
+        Some((SITE, "默认保留。删除会清掉网站的本地数据，离线内容或登录状态会丢失。"))
     } else if re!(r"\\(?:chats?|chat[ _-]?(?:logs?|history)|messages?|msg|attachments?|filestorage|file[ _-]?recv|聊天记录|附件)(?:\\|$)").is_match(path) {
-        Some("聊天软件可能在这里保存消息和收发的文件，删除前请先备份")
+        Some((PERSONAL, "默认保留。删除会丢失本机的聊天记录或附件。"))
     } else if re!(r"\\(?:sessions?|cookies|credentials|wallet|vault|accounts?)(?:\\|$)").is_match(path) {
-        Some("这个文件夹可能保存了登录信息，删除后可能需要重新登录")
+        Some((ACCOUNT, "默认保留。删除会影响登录或上次打开的页面恢复。"))
     } else {
         None
     }
 }
 
-fn private_file(name: &str) -> Option<&'static str> {
+fn private_file(name: &str) -> Option<Finding> {
     if re!(r"^(?:cookies?|login data(?: for account)?|web data|logins\.json|key4\.db|(?:access[ _-]?|refresh[ _-]?)?tokens?|credentials?|accounts?|sessions?|sessionstore(?:\.jsonlz4)?)(?:[._-](?:db|json|dat|cache|sqlite|journal|wal|shm|bak|tmp))*$").is_match(name) {
-        Some("从文件名看，可能保存了账号信息或你在网页上填写的内容")
+        Some((ACCOUNT, "默认保留。删除会清掉对应的登录信息、密码或自动填表数据。"))
     } else if re!(r"^(?:history|bookmarks|favicons|top sites|visited links|places\.sqlite|formhistory\.sqlite)(?:[._-](?:db|json|cache|journal|wal|shm|bak))*$").is_match(name) {
-        Some("从文件名看，可能保存了浏览记录、收藏的网址或你在网页上填写的内容")
+        Some((PERSONAL, "默认保留。删除会丢失对应的浏览记录、书签或表单数据。"))
     } else {
         None
     }
+}
+
+// Chromium also nests Cache folders inside extension and offline stores.
+// Only accept known cache roots directly under a browser profile.
+fn browser_data(path: &str) -> bool {
+    if re!(r"\\(?:storage|shared dictionary)(?:\\|$)").is_match(path) {
+        return true;
+    }
+    let Some((_, relative)) = path.rsplit_once(r"\user data\") else {
+        return false;
+    };
+    !re!(r"^(?:(?:default|profile \d+|guest profile|system profile)\\)?(?:cache(?:\\cache_data)?|code cache\\(?:js|wasm)|(?:gpu|shader|grshader|graphitedawn|dawn)cache)(?:\\index-dir)?$").is_match(relative)
+}
+
+fn runtime(path: &str) -> bool {
+    re!(r"\\\.cache\\(?:codex-runtimes|mongodb-binaries|ms-playwright|puppeteer|huggingface|torch)(?:\\|$)").is_match(path)
 }
 
 fn identify(
@@ -48,23 +73,28 @@ fn identify(
     let d = &idx.dirs[f.dir];
     let path = &d.lower;
     let name = &f.name;
+    if runtime(path) {
+        return (RUNTIME, "建议保留。删除运行组件会影响启动或离线使用。");
+    }
     if let Some(reason) = private_store(path).or_else(|| private_file(name)) {
-        return (PERSONAL, reason);
+        return reason;
+    }
+    if browser_data(path) {
+        return (SITE, "建议保留。删除会影响浏览器设置或网站数据。");
     }
     match kind {
-        "缩略图缓存" => return (MIXED, "缩略图（文件夹里的小预览图）可能含私人照片。原图还在时，系统通常能重新生成"),
-        "图标缓存" => return (REBUILD, "删除后，Windows 会重新生成文件和软件的图标"),
-        "DirectX 缓存" => return (REBUILD, "DirectX 缓存（游戏等软件用来加快画面显示的文件）删后通常会重新生成，首次打开可能慢一些"),
-        "安装包缓存" => return (UNKNOWN, "软件可能还需要这些安装文件，删除后可能无法修复或卸载软件"),
+        "缩略图缓存" | "图标缓存" => return (PREVIEW, "可以清理。只删除预览小图，不影响原文件和照片。"),
+        "DirectX 缓存" => return (GRAPHICS, "可以清理。不影响游戏存档，首次加载会慢一些。"),
+        "安装包缓存" => return ("安装和修复文件", "建议保留。软件更新、修复和卸载时要用。"),
         _ => {}
     }
     if re!(r"\.(?:docx?|xlsx?|pptx?|pdf|jpe?g|png|heic|mov|mp4|amr|wav)(?:\.(?:cache|tmp))?$").is_match(name)
         || re!(r"\\(?:history|backups?|autosave|drafts?|saved games|savegames?|saves|存档|草稿)(?:\\|$)").is_match(path)
     {
-        return (PERSONAL, "文档、照片、音视频或存档可能只有这一份，建议先备份");
+        return (PERSONAL, "默认保留。删除会丢失对应的文档、照片、音视频或存档。");
     }
     if f.flags & 0x80001400 != 0 {
-        return (UNKNOWN, "没有读到足够的文件信息，无法判断删除后有什么影响");
+        return (UNKNOWN, "建议保留。文件信息不完整。");
     }
     let relative = homes
         .into_iter()
@@ -74,6 +104,11 @@ fn identify(
                 .strip_prefix('\\')
                 .map(|p| (p, home == homes[0]))
         });
+    if relative == Some((r"npm-cache\_logs", true))
+        && re!(r"^\d{4}-\d\d-\d\dt\d\d_\d\d_\d\d_\d{3}z-(?:debug-\d+\.log|eresolve-report\.txt)$").is_match(name)
+    {
+        return ("安装日志", "可以清理。不影响软件使用，删除后会失去安装日志。");
+    }
     if relative.is_some_and(|(p, local)| {
         (p.starts_with("pip\\")
             || p.starts_with("npm-cache\\")
@@ -81,19 +116,19 @@ fn identify(
             || p == r"code\cachedextensionvsixs")
             && app_cache_payload(p, local, name)
     }) {
-        return (REBUILD, "软件之前下载的组件或插件。原下载地址仍可用时，通常能重新下载");
+        return (DOWNLOAD, "可以清理。不影响已安装的软件和插件。");
     }
     if relative.is_some()
         && re!(r"\\(?:dxcache|glcache|vkcache)$").is_match(path)
         && re!(r"^[a-f0-9]{8,64}\.(?:nvph|dxcache|glcache|bin|toc)$").is_match(name)
     {
-        return (REBUILD, "显卡用来加快画面显示的文件。删除后通常会重新生成，游戏首次加载可能慢一些");
+        return (GRAPHICS, "可以清理。不影响游戏存档，首次加载会慢一些。");
     }
     if relative.is_some()
         && re!(r"\\profiles\\[^\\]+\\cache2\\entries$").is_match(path)
         && re!(r"^[a-f0-9]{40}$").is_match(name)
     {
-        return (MIXED, "浏览器可能保存了你看过的网页内容。再次打开网页时通常会重新下载");
+        return (WEB, "可以清理。只删除网页副本，不影响登录和密码。");
     }
     let block = DATA_FILE.is_match(name)
         || name.eq_ignore_ascii_case("index")
@@ -101,19 +136,48 @@ fn identify(
     let base = path.strip_suffix("\\index-dir").unwrap_or(path);
     if block && relative.is_some() {
         if re!(r"\\(?:gpu|shader|grshader|graphitedawn|dawn)cache$").is_match(base) {
-            return (REBUILD, "GPU 缓存（显卡用来加快画面显示的文件）通常会在下次使用软件时重新生成");
+            return (GRAPHICS, "可以清理。不影响游戏存档，首次加载会慢一些。");
         }
         if re!(r"\\code cache\\(?:js|wasm)$").is_match(base) {
-            return (MIXED, "网页脚本（让网页功能运行的代码）可能透露你访问过哪些网站，再次打开时通常会重新生成缓存");
+            return (SCRIPT, "可以清理。网页脚本会重新生成，不影响登录和插件。");
         }
         if base.ends_with(r"\cache\cache_data")
             || (base.ends_with("\\cache")
                 && *blocks.entry(f.dir).or_insert_with(|| chromium(idx, f.dir)))
         {
-            return (MIXED, "网页图片和文字可能含私人内容，再次打开网页时通常会重新下载");
+            return (WEB, "可以清理。只删除网页副本，不影响登录和密码。");
         }
     }
-    (UNKNOWN, "文件名或文件夹看起来像缓存，但无法确定删了能否再生成，建议保留")
+    if relative.is_some_and(|(p, local)| app_cache_payload(p, local, name)) {
+        return (SCRIPT, "可以清理。网页脚本会重新生成，不影响登录和插件。");
+    }
+    (UNKNOWN, "建议保留。仅凭文件名和路径无法确认用途。")
+}
+
+// A file must pass both the original eligibility checks and a purpose check.
+// Keep the existing manual scope. A recommendation must never grant or revoke deletion rights.
+fn apply_policy(idx: &mut Index, rows: &[Match]) {
+    for row in rows {
+        let safe = matches!(row.category, WEB | SCRIPT | GRAPHICS | PREVIEW | DOWNLOAD);
+        for &i in &row.files {
+            if idx.allowed[i] >= OPTIONAL {
+                idx.allowed[i] = if safe { AUTO } else { MANUAL };
+            }
+        }
+    }
+    // A diagnostic log or Temp file can also live inside an application store.
+    for g in &idx.groups {
+        for &i in &g.files {
+            if idx.allowed[i] < OPTIONAL {
+                continue;
+            }
+            let f = &idx.files[i];
+            let path = &idx.dirs[f.dir].lower;
+            if runtime(path) || browser_data(path) || private_store(path).is_some() || private_file(&f.name).is_some() {
+                idx.allowed[i] = MANUAL;
+            }
+        }
+    }
 }
 
 pub(crate) fn analyze(idx: &mut Index) -> Vec<Match> {
@@ -166,10 +230,10 @@ pub(crate) fn analyze(idx: &mut Index) -> Vec<Match> {
                 continue;
             }
             if let Some(reason) = store.or_else(|| private_file(&f.name)) {
-                buckets.entry((PERSONAL, reason)).or_default().push(i);
+                buckets.entry(reason).or_default().push(i);
             } else if nested || f.name.to_ascii_lowercase().ends_with(".cache") {
                 buckets
-                    .entry(identify(idx, i, CACHE, homes, &mut blocks))
+                    .entry(identify(idx, i, "", homes, &mut blocks))
                     .or_default()
                     .push(i);
             }
@@ -190,14 +254,6 @@ pub(crate) fn analyze(idx: &mut Index) -> Vec<Match> {
             add(id, label(idx.dirs[app].leaf()), buckets);
         }
     }
-    for row in &rows {
-        if row.category == PERSONAL {
-            for &i in &row.files {
-                if idx.allowed[i] > MANUAL {
-                    idx.allowed[i] = MANUAL;
-                }
-            }
-        }
-    }
+    apply_policy(idx, &rows);
     rows
 }

@@ -77,7 +77,7 @@ fn private_log(d: &Dir, f: &File, db: bool) -> bool {
             .is_match(&f.name)
 }
 pub fn temp_auto(rel: &str, f: &File, now: u64) -> bool {
-    f.bytes!=0 && f.flags&2==0 && f.created<=now-7*DAY && f.modified<=now-7*DAY &&
+    f.bytes!=0 && f.flags&2==0 && f.created>0 && f.modified>0 && f.created<=now-7*DAY && f.modified<=now-7*DAY &&
     re!(r"\.(tmp|temp|etl|dmp|cache|blob)$").is_match(&f.name) &&
     !PRIVATE_AREA.is_match(rel) && !rel.split('\\').any(|p|LOG_FOLDER.is_match(p)) &&
     !re!(r"(?:^|\\)(?:recovery|autosave|unsaved|backup|workspace|workspaces|work|tasks?|output|exports?|\.git|archives?)(?:\\|$)|\.(?:docx?|xlsx?|pptx?|pdf|zip|7z|jpg|png|mp4|db|sqlite|exe|dll)\.").is_match(rel)
@@ -1043,7 +1043,7 @@ fn detect(idx: &Index) -> (Vec<Group>, Vec<u8>) {
                 allowed[i] = if temp_auto(&rel, f, now) {
                     AUTO
                 } else {
-                    OPTIONAL
+                    MANUAL
                 };
                 continue;
             }
@@ -1255,19 +1255,86 @@ mod tests {
             for i in row.files {
                 assert_eq!(categories[i], "");
                 categories[i] = row.category;
-                assert!(idx.allowed[i] <= permissions[i]);
-                if row.category == "疑似个人信息" {
-                    assert!(idx.allowed[i] <= MANUAL);
-                }
+                assert_eq!(idx.allowed[i] != 0, permissions[i] != 0);
+                assert!(idx.allowed[i] <= permissions[i] || permissions[i] == OPTIONAL);
             }
         }
-        let personal = "疑似个人信息";
-        let mixed = "可重建但可能含隐私";
-        let rebuild = "通常可重建";
+        let personal = "个人文件和存档";
+        let account = "账号和登录信息";
+        let gpu = "图形和游戏缓存";
         assert_eq!(categories, [
-            rebuild, rebuild, personal, personal, "用途不明", mixed, personal, personal,
-            personal, personal, "", personal, personal, mixed, rebuild
+            gpu, gpu, account, personal, "未识别的文件", "网页内容缓存", account,
+            "网站数据和离线内容", personal, account, "", account, personal, "图标和缩略图", "图标和缩略图"
         ]);
+    }
+
+    #[test]
+    fn only_disposable_browser_data_is_recommended() {
+        let mut idx = fixture(&[
+            (r"Google\Chrome\User Data", &["Local State"]),
+            (r"Google\Chrome\User Data\Default", &["Preferences", "Login Data", "Bookmarks", "History"]),
+            (r"Google\Chrome\User Data\Default\Cache\Cache_Data", &["index", "0123456789abcdef_0", "Cookies", "family.jpg", "unknown.bin"]),
+            (r"Google\Chrome\User Data\Default\Code Cache\js", &["0123456789abcdef_0"]),
+            (r"Google\Chrome\User Data\Default\GPUCache", &["index", "data_0"]),
+            (r"Google\Chrome\User Data\Default\Network", &["Cookies"]),
+            (r"Google\Chrome\User Data\Default\Service Worker\CacheStorage\Cache", &["index", "data_0"]),
+            (r"Google\Chrome\User Data\Default\Local Storage\leveldb", &["000123.ldb"]),
+            (r"Google\Chrome\User Data\Default\IndexedDB", &["index"]),
+            (r"Google\Chrome\User Data\Default\Extensions\id\Cache", &["index", "data_0"]),
+            (r"Google\Chrome\User Data\Default\Local Extension Settings\id", &["config"]),
+            (r"Temp", &["setup.exe", "work.pdf", "recent.tmp", "old.tmp"]),
+            (r"Google\Chrome\User Data\Profile 3\Storage\ext\id\def\Cache", &["index", "data_0"]),
+            (r"Google\Chrome\User Data\Default\Shared Dictionary\cache", &["index", "data_0"]),
+            (r"Google\Chrome\User Data\Profile 1\Cache\Cache_Data", &["index", "0123456789abcdef_0"]),
+            (r"Example\Default\Partitions\app\Shared Dictionary\cache", &["index", "data_0"]),
+        ]);
+        idx.files[23].modified = now();
+        (idx.groups, idx.allowed) = classify(&idx);
+        crate::review::prepare(&mut idx);
+        let before = idx.allowed.clone();
+        cache::analyze(&mut idx);
+        let cleanable: Vec<_> = (0..idx.files.len()).filter(|&i| idx.allowed[i] >= OPTIONAL).collect();
+        assert_eq!(cleanable, [5, 6, 10, 11, 12, 24, 29, 30]);
+        assert!(cleanable.iter().all(|&i| idx.allowed[i] == AUTO));
+        assert_eq!(&idx.allowed[7..10], &[MANUAL; 3]);
+        for i in [2, 7, 13, 14, 15, 16, 17, 18, 19, 20, 25, 26, 27, 28, 31, 32] {
+            assert_eq!(idx.allowed[i], before[i].min(MANUAL), "{}", idx.full(i));
+        }
+    }
+
+    #[test]
+    fn runtime_under_dot_cache_is_never_recommended() {
+        let mut idx = fixture_at("USERPROFILE", &[
+            (r".cache\codex-runtimes\codex-primary-runtime", &["node.exe", "lib.dll", "payload.bin"]),
+            (r".cache\mongodb-binaries", &["mongod.exe"]),
+        ]);
+        (idx.groups, idx.allowed) = classify(&idx);
+        crate::review::prepare(&mut idx);
+        let rows = cache::analyze(&mut idx);
+        assert!(rows.iter().any(|r| r.category == "软件运行文件"));
+        assert!(idx.allowed.iter().all(|&n| n <= MANUAL));
+    }
+
+    #[test]
+    fn npm_downloads_are_safe_but_other_files_stay_separate() {
+        let hash = "a".repeat(124);
+        let mut idx = fixture(&[
+            (r"npm-cache\_cacache\content-v2\sha512\db\01", &[&hash, "Cookies", "draft.pdf"]),
+            (r"npm-cache\_logs", &["2026-12-16T11_15_57_686Z-eresolve-report.txt", "notes.txt"]),
+        ]);
+        (idx.groups, idx.allowed) = classify(&idx);
+        crate::review::prepare(&mut idx);
+        let rows = cache::analyze(&mut idx);
+        let npm = rows.iter().find(|r| r.files.contains(&0)).unwrap();
+        assert_eq!(npm.files, [0]);
+        assert!(npm.reason.contains("不影响已安装的软件和插件"));
+        assert_eq!(idx.allowed[0], AUTO);
+        assert!(rows.iter().any(|r| r.files == [3] && r.category == "安装日志"));
+        for id in [1, 2, 4] {
+            let item = rows.iter().find(|r| r.files.contains(&id)).unwrap();
+            assert_ne!(item.category, npm.category);
+            assert!(idx.allowed[id] <= MANUAL);
+        }
     }
 
     #[test]
@@ -1391,7 +1458,7 @@ mod tests {
         idx.files[4].flags = 1;
         assert_eq!(
             classify(&idx).1,
-            [AUTO, OPTIONAL, OPTIONAL, OPTIONAL, 0, 0, 0, MANUAL]
+            [AUTO, MANUAL, MANUAL, MANUAL, 0, 0, 0, MANUAL]
         );
     }
     #[test]
@@ -1458,7 +1525,7 @@ mod tests {
         assert_eq!(levels[3], OPTIONAL);
         assert_eq!(levels[4], 0);
         assert_eq!(levels[5], MANUAL);
-        assert_eq!(&levels[6..9], &[OPTIONAL, AUTO, OPTIONAL]);
+        assert_eq!(&levels[6..9], &[MANUAL, AUTO, MANUAL]);
         assert_eq!(levels[9], OPTIONAL);
         assert_eq!(levels[10], 0);
         idx.dirs[idx.files[2].dir].system = true;
@@ -1574,7 +1641,8 @@ mod tests {
         let (groups, levels) = detect(&idx);
         assert!(groups.iter().any(|g| g.protected && g.kind == "游戏存档"));
         assert_eq!(&levels[..7], &[0; 7]);
-        assert_eq!(&levels[7..], &[OPTIONAL; 8]);
+        assert_eq!(&levels[7..14], &[MANUAL; 7]);
+        assert_eq!(levels[14], OPTIONAL);
     }
 
     #[test]

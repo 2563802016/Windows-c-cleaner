@@ -37,9 +37,9 @@ public partial class MainWindowController {
     static readonly string[] Titles = { "垃圾清理", "已装软件", "应用数据", "大文件", "个人目录", "目录浏览", "空间地图", "C 盘文件" };
     static readonly string[] FilterLabels = { "全部", "推荐", "可选", "缓存分析" };
     static readonly string[] Hints = {
-        "推荐项和用户 Temp 默认选中，清理前请核对。",
+        "默认只选推荐项，保留登录、插件和个人文件。",
         "点击「卸载」启动原厂向导，结束后只复查关联位置。其他盘大小采用登记值。",
-        "按应用数据目录展示，可能含聊天记录、配置与存档，建议应用内管理。",
+        "聊天记录、设置和存档请在软件里管理。",
         "仅列出 100 MB 及以上单文件，虚拟磁盘或镜像请核对后再处理。",
         "个人用户目录仅供容量分析，请在备份后自行整理。",
         "仅显示可读文件与目录，点击展开详情，双击文件夹下钻。",
@@ -100,7 +100,7 @@ public partial class MainWindowController {
         WindowChrome.SetWindowChrome(Window, chrome);
 
         // Allow clicking interactive controls inside the top 52px caption zone
-        foreach (string name in new[] { "WindowButtons", "SearchBoxWrap", "ExportBtn", "Refresh", "Up", "SegWrap", "AppToolsWrap" }) {
+        foreach (string name in new[] { "GuideBtn", "WindowButtons", "SearchBoxWrap", "ExportBtn", "Refresh", "Up", "SegWrap", "AppToolsWrap" }) {
             var el = Find<UIElement>(name);
             if (el != null) WindowChrome.SetIsHitTestVisibleInChrome(el, true);
         }
@@ -227,6 +227,7 @@ public partial class MainWindowController {
             else{rankRows=true;ascending=false;}
             Render();
         };
+        B("GuideBtn").Click += (s,e)=>ShowGuide();
         B("SelectAuto").Click += (s, e) => Choose(true);
         B("SelectNone").Click += (s, e) => Choose(false);
         B("Clean").Click += (s, e) => Clean();
@@ -572,14 +573,8 @@ public partial class MainWindowController {
         T("Heading").ToolTip = titleText;
         T("CountText").Text = view.Count + " 项";
 
-        if (page == 0) {
-            T("Hint").Text = q.Length == 0 ? Hints[0] : "筛选期间仅处理当前匹配的已勾选项，清空搜索恢复全部。";
-        } else if (page == 6) {
-            T("Hint").Text = "已展示 " + Entry.Format(view.Sum(x => Math.Max(0, x.Size))) + "（不含 Windows 与未读区），点击色块下钻。";
-        }
-
-        if(page==0 && trashFilter==2) T("Hint").Text="含临时文件和待确认项，删除前请核对清单。";
-        else if(cacheAnalysis) T("Hint").Text="只看文件名和所在文件夹，判断可能有误。重新生成缓存不保证找回原来的内容。";
+        if(cacheAnalysis)T("Hint").Text="本页只读。要清理，请到「全部」里勾选。";
+        else if(page==6)T("Hint").Text="已展示 "+Entry.Format(view.Sum(x=>Math.Max(0,x.Size)))+"（不含 Windows 与未读区），点击色块下钻。";
         B("Sort").Content = q.Length>0 && rankRows?(appTree?"可勾选":"相关性"):(appTree?"可勾选":"大小")+(ascending?"  ↑":"  ↓");
         BindRows(q);
 
@@ -608,6 +603,13 @@ public partial class MainWindowController {
             : page == 0
             ? "已选 " + checkedCount + " 项  ·  " + Entry.Format(checkedSize)
             : page==1 ? "展开查看操作" : page>=6 ? "只读" : "当前视图仅用于空间分析";
+        if(appTree){
+            if(view.Any(e=>e.ManualMarked))T("Hint").Text="已选待确认项。点「仅选推荐」可取消这些选择。";
+            else if(search.Text.Trim().Length>0)T("Hint").Text="只清理搜索结果里已勾选的文件。";
+            else if(trashFilter==2)T("Hint").Text="默认不选。勾选个人数据后会永久删除所选内容。";
+            else if(view.Any(x=>x.Parts.Any(p=>p.Chosen&&!p.Rule.Auto)))T("Hint").Text="已勾选可选项。点「仅选推荐」恢复默认选择。";
+            else T("Hint").Text=Hints[0];
+        }
         Show("Clean", !cacheAnalysis);
         B("Clean").Content = page == 0 ? (search.Text.Trim().Length > 0 ? "清理筛选所选" : "清理所选") : "前往垃圾清理";
         B("Clean").IsEnabled = page != 0 || checkedCount > 0;
@@ -848,20 +850,20 @@ public partial class MainWindowController {
                 return row;
             }
             var tagMatch = System.Text.RegularExpressions.Regex.Match(trimmed,
-                @"^(可清理|可选缓存|手动选择|需确认|保留|缓存|目录|卸载程序|安装位置|商店包|卸载登记|只读|已跳过|同名软件设置（只读，可能共享）)\s{2,}(.+)$");
+                @"^(可清理|可选缓存|手动选择|需确认|保留|缓存|目录|卸载程序|安装位置|商店包|卸载登记|只读|已跳过|同名软件设置（只读）)\s{2,}(.+)$");
             if (tagMatch.Success) {
                 string tag = tagMatch.Groups[1].Value;
                 string rest = tagMatch.Groups[2].Value.TrimStart();
-                row.Badge = tag == "同名软件设置（只读，可能共享）" ? "注册表" : tag;
+                row.Badge = tag == "同名软件设置（只读）" ? "注册表" : tag;
                 ApplyBadgeStyle(row, row.Badge);
                 var szMatch = System.Text.RegularExpressions.Regex.Match(rest,
                     @"^((?:约\s*)?\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|TB))\s{2,}(.+)$",
                     System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 if (szMatch.Success) {
                     row.Size = szMatch.Groups[1].Value.Trim();
-                    row.Text = (tag == "同名软件设置（只读，可能共享）" ? "同名软件设置（只读，可能共享） · " : "") + szMatch.Groups[2].Value.Trim();
+                    row.Text = (tag == "同名软件设置（只读）" ? "同名软件设置（只读） · " : "") + szMatch.Groups[2].Value.Trim();
                 } else {
-                    row.Text = (tag == "同名软件设置（只读，可能共享）" ? "同名软件设置（只读，可能共享） · " : "") + rest;
+                    row.Text = (tag == "同名软件设置（只读）" ? "同名软件设置（只读） · " : "") + rest;
                 }
                 return row;
             }
@@ -1013,7 +1015,7 @@ public partial class MainWindowController {
         foot.Children.Add(cancelBtn);
 
         if (confirm) {
-            bool isGreenNext = confirmLabel == "核对可清理文件" || confirmLabel == "选择缓存";
+            bool isGreenNext = confirmLabel == "选择清理项" || confirmLabel == "选择缓存";
             var okBtn = new Button {
                 Content = confirmLabel,
                 Style = (Style)Window.Resources[isGreenNext ? "PrimaryBtn" : "DangerBtn"],
@@ -1050,6 +1052,30 @@ public partial class MainWindowController {
 
         SetSheetContent(d, title, root);
         return d.ShowDialog() == true;
+    }
+
+    void ShowGuide(){
+        var dialog=CreateSheet("CleanC 使用说明",Math.Min(604,Window.ActualWidth-48),Math.Min(650,Window.ActualHeight-40),true);
+        dialog.MinWidth=390;dialog.MinHeight=320;
+        var body=new StackPanel{Margin=new Thickness(24,18,24,18)};
+        string guide;
+        using(var reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("Guide.txt")))
+            guide=reader.ReadToEnd().Replace("\r","");
+        foreach(var section in guide.Split(new[]{"\n\n"},StringSplitOptions.RemoveEmptyEntries).Skip(1)){
+            var lines=section.Trim().Split('\n');
+            var panel=new StackPanel();
+            panel.Children.Add(new TextBlock{Text=lines[0],FontWeight=FontWeights.SemiBold,FontSize=14,
+                Foreground=Color("#047857"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,5)});
+            foreach(var line in lines.Skip(1))
+                panel.Children.Add(new TextBlock{Text=line,TextWrapping=TextWrapping.Wrap,FontSize=13,LineHeight=21,
+                    Foreground=Color("#36363D"),Margin=new Thickness(0,0,0,4)});
+            bool lead=body.Children.Count==0;
+            body.Children.Add(new Border{Child=panel,Padding=lead?new Thickness(15,13,15,10):new Thickness(1,0,1,0),
+                Background=lead?Color("#E8F8F0"):Brushes.Transparent,CornerRadius=new CornerRadius(10),Margin=new Thickness(0,0,0,15)});
+        }
+        SetSheetContent(dialog,"CleanC 使用说明",new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        dialog.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape)dialog.Close();};
+        dialog.ShowDialog();
     }
 
     void ShowInfoDialog(string title, string message) {
@@ -1149,7 +1175,7 @@ public partial class MainWindowController {
         root.Children.Add(grid);
 
         root.Children.Add(new TextBlock {
-            Text = "注：清理期间系统或应用后台写入可能导致净变化与文件合计略有差异。",
+            Text = "实际释放空间以磁盘可用空间的变化为准，后台写入也会影响结果。",
             TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Foreground = Color("#86868B"), Margin = new Thickness(0, 0, 0, 16)
         });
 
@@ -1242,13 +1268,13 @@ public partial class MainWindowController {
         if (picked.Count == 0 && explicitPaths.Count==0) return;
         var extra=explicitPaths.Where(x=>x.ManualMarked).SelectMany(x=>scan.ManualList(x).Select(f=>new{Row=x,File=f})).ToList();
         if(picked.Any(x=>x.Rule.Individual)){
-            if(!ShowListDialog("核对所选文件","你正在手动删除文件，可能包括个人数据和软件资源。请核对文件用途和路径。",
+            if(!ShowListDialog("核对所选文件","文件将永久删除。误删个人文件会丢失数据，误删运行文件会影响软件启动。",
                 picked.Select(x=>new SheetLine(x.Display+"    "+x.Path,x.Path)),true,"已核对，继续"))return;
         }
         if(extra.Count>0){
             string warning="你勾选了 "+explicitPaths.Count+" 个需确认的位置，共 "+extra.Count+" 个文件（"+Entry.Format(extra.Sum(i=>i.File.Size))+"）。"+
-                "这些文件可能包含个人数据或软件资源。删除可能造成数据丢失或应用损坏。请先关闭相关软件，核对清单后再继续。";
-            if(!ShowListDialog("核对手动选择的路径",warning,explicitPaths.Select(x=>new SheetLine(x.OwnerLabel+"    "+x.Path+"    "+x.PathSize+"    "+x.Note,x.Path)),true,"已了解风险，核对文件"))return;
+                "删除个人数据会丢失对应内容，删除登录信息后需要重新登录。请先关闭相关软件。";
+            if(!ShowListDialog("核对手动选择的路径",warning,explicitPaths.Select(x=>new SheetLine(x.OwnerLabel+" · "+x.LocationType+"    "+x.Path+"    "+x.PathSize+"    "+x.Note,x.Path)),true,"已了解风险，核对文件"))return;
         }
 
         var list = picked.SelectMany(x => new[] { new SheetLine("▶ " + x.Name + "    (" + x.Display + ")    " + x.Caption) }
@@ -1256,9 +1282,10 @@ public partial class MainWindowController {
         list=extra.Select(i=>SheetLine.File(i.File,"需确认")).Concat(list);
         string msg = "共选中 " + (locationCount>0?locationCount:picked.Count) + " 项，" + (picked.Sum(x => x.Rule.Files.Count)+extra.Count).ToString("N0") +
             " 个文件，所选逻辑大小 " + Entry.Format(picked.Sum(x => x.Size)+extra.Sum(i=>i.File.Size)) +
-            "。\n文件将永久删除，请确认已关闭相关应用并核对以下清单：";
-        if(explicitPaths.Any(e=>e.Type.EndsWith("旧版")))msg="仍在使用的旧版本会保留，共享文件可能不会释放对应磁盘空间。\n"+msg;
-        if(picked.Any(e=>e.Rule.RecentTemp))msg="包含用户 Temp 中的近期文件和安装程序。请先保存工作并退出安装程序。\n"+msg;
+            "。\n文件将永久删除，不进回收站。正在使用的文件会跳过。";
+        if(explicitPaths.Any(e=>e.Type.EndsWith("旧版")))msg="仍在使用的旧版本会保留。\n"+msg;
+        if(extra.Count==0&&picked.All(e=>e.Rule.Auto))msg="仅清理推荐项，保留登录、插件和个人文件。\n"+msg;
+        if(explicitPaths.Any(e=>e.Type=="临时文件"))msg="已选近期临时文件。请保存工作并退出安装程序。\n"+msg;
         if (!ShowListDialog("确认永久删除", msg, list, true)) return;
 
         var tasks=extra.Select(i=>new DeleteItem{Row=i.Row,File=i.File})

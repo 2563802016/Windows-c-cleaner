@@ -43,15 +43,15 @@ public partial class MainWindowController {
                 default:return "其他大文件";
             }
         }
-        if(cacheAnalysis)return t;
+        if(cacheAnalysis)return row.CategoryLabel;
         return row.OwnerLabel??row.Name;
     }
     int CategoryIcon(string category){
         switch(category){
-            case "通常可重建":case "应用缓存":return 1;
-            case "疑似个人信息":return 8;
-            case "可重建但可能含隐私":return 3;
-            case "用途不明":return 7;
+            case "软件和系统缓存":case "应用缓存":return 1;
+            case "个人数据":return 8;
+            case "网页缓存和缩略图":return 3;
+            case "其他文件":return 7;
             case "日志与崩溃记录":return 3;
             case "更新与旧版本":return 4;
             case "临时文件与未完成下载":return 0;
