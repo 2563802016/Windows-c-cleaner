@@ -811,7 +811,7 @@
             </DockPanel>
             <DockPanel Margin="0,6,0,0">
               <Ellipse Fill="#34D399" Width="8" Height="8" Margin="0,0,7,0"/>
-              <TextBlock Text="全盘可勾选"/>
+              <TextBlock Text="全盘可清理"/>
               <TextBlock Text="{Binding Available}" HorizontalAlignment="Right" FontWeight="SemiBold"/>
             </DockPanel>
             <DockPanel Margin="0,6,0,10">
@@ -1070,7 +1070,7 @@
               <Ellipse Width="7" Height="7" Fill="{Binding Background,ElementName=UsedStatic}" Margin="0,0,6,0" VerticalAlignment="Center"/>
               <TextBlock Name="UsedText" FontSize="11.5" Foreground="#6E6E73" Margin="0,0,16,0"/>
               <Ellipse Width="7" Height="7" Fill="#34D399" Margin="0,0,6,0" VerticalAlignment="Center"/>
-              <TextBlock FontSize="11.5" Foreground="#6E6E73" Text="全盘可勾选 "/>
+              <TextBlock FontSize="11.5" Foreground="#6E6E73" Text="全盘可清理 "/>
               <TextBlock Name="Amount" FontSize="11.5" FontWeight="SemiBold" Foreground="#1D1D1F" Margin="0,0,16,0" Text="—"/>
               <TextBlock FontSize="11.5" Foreground="#6E6E73" Text="推荐项 "/>
               <TextBlock Name="Recommended" FontSize="11.5" FontWeight="SemiBold" Foreground="#059669" Text="—"/>

@@ -1,6 +1,7 @@
 # build outputs & logs
 *.exe
 CleanC-v*.zip
+CleanC-Portable*.zip
 *.log
 CleanC.log
 logs/

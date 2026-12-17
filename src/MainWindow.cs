@@ -367,7 +367,7 @@ public partial class MainWindowController {
                 UsedColor=usedStatic.Background, OtherLabel=ready?"其他已用空间（含系统和锁定文件）":"已用空间",
                 Other=Entry.Format(staticSlice), Available=ready?Entry.Format(cleanableBytes):"待统计", Free=Entry.Format(space),
                 Explanation=ready?"浅绿色包含推荐项和可选项。默认勾选的推荐项共 "+T("Recommended").Text+"。本次已选大小见「垃圾清理」右下角。":
-                    "扫描完成后，这里会显示可勾选和推荐清理的大小。"
+                    "扫描完成后，这里会显示全盘可清理和推荐项的大小。"
             };
             badge.ToolTip="C 盘已用 "+percent.ToString("P1")+"，剩余 "+Entry.Format(space)+"。"+
                 (percent>=0.78?"可先清理推荐项。":"当前空间充足。");
