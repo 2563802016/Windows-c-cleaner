@@ -397,7 +397,7 @@ impl Index {
         s.order = (0..s.files.len()).collect();
         s.order
             .par_sort_unstable_by_key(|&i| (std::cmp::Reverse(s.files[i].bytes), i));
-        s.apps = inventory::read(&s);
+        s.apps = inventory::read(&s, || tick(s.files.len()))?;
         (s.groups, s.allowed) = rules::classify(&s);
         crate::review::prepare(&mut s);
         s.cache_report = rules::cache::analyze(&mut s);

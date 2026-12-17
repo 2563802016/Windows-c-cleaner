@@ -35,6 +35,8 @@ $refs += @("/r:$fx\System.Net.Http.dll", "/r:$fx\System.Web.Extensions.dll", "/r
 $sources = @(
     (Join-Path $PSScriptRoot 'AppInfo.cs'),
     (Join-Path $PSScriptRoot 'Cleanup.cs'),
+    (Join-Path $PSScriptRoot 'LeftoverScanner.cs'),
+    (Join-Path $PSScriptRoot 'LeftoverDialog.cs'),
     (Join-Path $PSScriptRoot 'Removal.cs'),
     (Join-Path $PSScriptRoot 'RustBridge.cs'),
     (Join-Path $PSScriptRoot 'ManualDialog.cs'),

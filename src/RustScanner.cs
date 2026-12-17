@@ -63,12 +63,14 @@ public partial class Scanner : IDisposable {
         long size=reader.ReadInt64();
         var record=new InstallRecord{Index=applications.Count,Id=ReadText(reader),Registry=reader.ReadInt32(),
             KeyPath=ReadText(reader),Description=ReadText(reader),FileName=ReadText(reader),Arguments=ReadText(reader),NoRemove=reader.ReadInt32()!=0};
-        bool storeReady=reader.ReadInt32()!=0,review=reader.ReadInt32()!=0;
+        bool storeReady=reader.ReadInt32()!=0;
+        int flags=reader.ReadInt32();
+        bool review=(flags&1)!=0;
         bool store=type=="商店应用",external=!path.StartsWith(Root,StringComparison.OrdinalIgnoreCase);
-        var app=new Entry(name,path,review||store||size==0?-1:size,review?"登记待核对":external?path.Substring(0,2)+" 软件":type,
+        var app=new Entry(name,path,review||size==0?-1:size,review?"登记待核对":external?path.Substring(0,2)+" 软件":type,
             review?"未读到安装路径。请保留卸载登记。登记位置 "+record.KeyPath:
             store?"当前用户的商店应用。":"请通过卸载程序移除软件，保留共享文件。",review?8:4,!review&&!external&&!store){
-            Installed=!review,PackageId=store?record.Id:null,External=external,Record=record,StoreReady=storeReady,IsReview=review};
+            Installed=!review,PackageId=store?record.Id:null,EstimatedSize=(flags&2)!=0,Record=record,StoreReady=storeReady,IsReview=review};
         if(icon.Length>0)RegisteredIcons[name]=icon;
         applications.Add(app);
         (review?Review:Pages[1]).Add(app);

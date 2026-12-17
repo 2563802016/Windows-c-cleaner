@@ -16,8 +16,10 @@ public static class Program {
                 return;
             }
             var app = new Application();
+            app.ShutdownMode = ShutdownMode.OnMainWindowClose;
             var controller = new MainWindowController();
             controller.Initialize();
+            app.MainWindow = controller.Window;
             controller.Window.Title+=" · 管理员";
             Cleaner.WriteLog("已验证管理员权限，开始扫描");
             app.Run(controller.Window);

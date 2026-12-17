@@ -104,9 +104,10 @@ public class Entry : INotifyPropertyChanged {
         if(IsLocation||IsCacheCategory||MoreFor!=null)return null;
         if(NotRead)return "无法读取这里的文件，大小没有计入统计。";
         if(Size<0)return IsBranch?"展开后查看各项大小。没有可靠数据的项目不计入合计。":
-            Installed?"没有可用的安装大小记录。":"未统计大小。";
+            Installed?"无法核实安装目录大小，软件也没有提供有效的估算值。":"未统计大小。";
         if(Compact)return Name+"  ·  可勾选 "+Display+"\n色条越长，可勾选的文件占用越大。\n本组已选 "+Format(Children.Sum(e=>e.CheckedBytes))+"，只清理勾选的文件。";
-        if(External)return "软件登记的安装大小，实际占用以磁盘上的文件为准。";
+        if(EstimatedSize)return "软件登记的估算大小，可能与当前实际占用不同。";
+        if(Installed)return "安装目录内的文件大小合计，可能包含共享文件。\n"+Path;
         return Name+"  ·  "+Display+"\n色条越长，占用越大。"+(IsBranch?"展开可查看每项的大小。":"");
     }}
     public string TypeHint {get{
@@ -119,7 +120,8 @@ public class Entry : INotifyPropertyChanged {
         if(MoreFor!=null)return "继续显示本组的下一批项目。";
         if(IsBranch)return Open?"收起本组，保留已有的勾选。":"展开查看本组内容。";
         if(NotRead)return "没有读取权限，无法查看里面的文件。";
-        if(CanUninstall)return "打开此软件的卸载程序。卸载后可以查看残留文件。";
+        if(HasSettings)return "未找到可直接启动的卸载程序。打开 Windows 已安装的应用，搜索「"+Name+"」查看卸载选项。";
+        if(CanUninstall)return StoreReady?"确认后移除当前用户的商店应用。":ViaSteam?"确认后通过 Steam 卸载此游戏。":"确认后启动原厂卸载程序。\n"+Record.FileName;
         if(IsReview)return "这是残留线索。展开查看原因，软件仍在使用时请保留。";
         if(FileId>=0 && CanClean)return "可手动勾选。确认后会永久删除这个文件。";
         if(Folder && (!IsProtected||WindowsItem))return "单击查看详情，双击进入文件夹。\n"+Path;
@@ -152,18 +154,21 @@ public class Entry : INotifyPropertyChanged {
     public string Note { get; set; }
     public long Size { get; set; }
     public bool Folder { get; set; }
-    public bool External { get; set; }
+    public bool EstimatedSize { get; set; }
     public bool Installed { get; set; }
     public bool IsProtected { get; set; }
     public string[] CheckPaths;
     public InstallRecord Record { get; set; }
     public string PackageId {get;set;}
     public bool StoreReady {get;set;}
-    public bool CanUninstall { get { return !IsReview && Installed && Advice == "按需卸载" && (StoreReady || (Record != null && !string.IsNullOrEmpty(Record.FileName))); } }
+    bool CanManage { get { return Installed && !IsReview && !IsProtected && !MapOnly && !NotRead && Type!="程序目录" && Record!=null && !Record.NoRemove; } }
+    public bool CanUninstall { get { return CanManage && (StoreReady || !string.IsNullOrEmpty(Record.FileName)); } }
+    public bool HasSettings { get { return CanManage && !CanUninstall; } }
+    public bool ViaSteam { get { return CanUninstall && Record.Arguments!=null && Record.Arguments.StartsWith("steam://uninstall/",StringComparison.Ordinal); } }
     internal int ManualCount {get;set;}
     public bool CanManual {get{return AuditOnly && !IsProtected && !MapOnly && ManualCount>0;}}
     public bool ManualButton {get{return CanManual && !Selectable;}}
-    public bool ShowAdvice { get { return !CanUninstall && !ManualButton; } }
+    public bool ShowAdvice { get { return !CanManage && !ManualButton; } }
     public bool AuditOnly { get; set; }
     public bool CanShowContents { get {return AuditOnly || IsReview;} }
     public bool IsReview { get; set; }
@@ -247,7 +252,7 @@ public class Entry : INotifyPropertyChanged {
         set { if (Math.Abs(bar - value) > 0.01) { bar = value; Notify("Bar"); } }
     }
 
-    public string Display { get { if(NotRead)return "未读";if(MoreFor!=null)return "";if(SearchDirectory||(IsBranch && Size<0))return "—";return External ? (Size<0?"未登记":"约 "+Format(Size)) : Size < 0 ? "受保护" : Format(Size); } }
+    public string Display { get { if(NotRead)return "未读";if(MoreFor!=null)return "";if(SearchDirectory||(IsBranch && Size<0))return "—";if(Size<0)return Installed?"无法统计":"受保护";return EstimatedSize?"约 "+Format(Size):Format(Size); } }
     public bool CanClean { get { return Rule != null && !IsProtected; } }
     public bool HasFolder { get { return Folder && !NotRead; } }
     internal List<Entry> FolderChoices { get { return Compact && IsBranch ? Children : Group && !IsLocation ? Sources : null; } }
@@ -255,7 +260,6 @@ public class Entry : INotifyPropertyChanged {
     internal static bool IsLocalPath(string path) {
         return path!=null && path.Length>=3 && char.IsLetter(path[0]) && path[1]==':' && path[2]=='\\';
     }
-    public bool HasSettings { get { return Installed; } }
     public bool Locked { get { return !IsBranch&&!Selectable&&!CanManual; } }
     public bool IsFile { get { return FileId>=0||(!Folder && !CanClean && !Installed && !IsProtected); } }
 
@@ -273,11 +277,7 @@ public class Entry : INotifyPropertyChanged {
             if (MapOnly) return "系统只读";
             if (IsProtected) return "禁止清理";
             if (CanClean) return Rule.Auto ? "推荐清理" : "可选清理";
-            if (Installed) {
-                return Type == "程序目录" || (Record != null && Record.NoRemove)
-                    ? "建议保留"
-                    : "按需卸载";
-            }
+            if (Installed) return CanUninstall?"卸载":HasSettings?"系统设置":"建议保留";
             if (Path.IndexOf(@"\AppData\", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 Path.StartsWith(@"C:\Program", StringComparison.OrdinalIgnoreCase) ||
                 Path.Contains(@"\.") ||
@@ -293,7 +293,6 @@ public class Entry : INotifyPropertyChanged {
             switch (Advice) {
                 case "展开":case "收起":case "推荐清理":case "显示更多": return "#059669";
                 case "可选清理": return "#B45309";
-                case "按需卸载": return "#047857";
                 case "禁止清理": return "#6E6E73";
                 case "建议保留": return "#6E6E73";
                 default: return "#B45309";
@@ -306,7 +305,6 @@ public class Entry : INotifyPropertyChanged {
             switch (Advice) {
                 case "展开":case "收起":case "推荐清理":case "显示更多": return "#E8F8F0";
                 case "可选清理": return "#FFF6E5";
-                case "按需卸载": return "#E8F8F0";
                 case "禁止清理": return "#F2F2F7";
                 case "建议保留": return "#F2F2F7";
                 default: return "#FFF6E5";
@@ -317,7 +315,7 @@ public class Entry : INotifyPropertyChanged {
     public string Caption {
         get {
             if(ManualButton)return "可手动选择 "+ManualCount.ToString("N0")+" 个文件。确认后会永久删除所选文件。";
-            if (Record != null) return Record.Description + "  " + Note;
+            if (Record != null) return Record.Description + "  " + (HasSettings?ActionHint:ViaSteam?"此游戏由 Steam 管理。":Note);
             if (Group && Parts.Any(x=>x.Rule.TempTree))return Note;
             if (Group && Selectable)return "右侧为总占用。勾选仅处理通过规则核验的 "+Parts.Sum(x=>x.Rule.Files.Count).ToString("N0")+" 个文件，其他内容保留。";
             if (CanClean) return Rule.Files.Count.ToString("N0") + " 个文件  ·  " + Note;

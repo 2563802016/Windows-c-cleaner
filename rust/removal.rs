@@ -122,7 +122,7 @@ fn parse(target: &str, dir: &str) -> Option<(String, String)> {
     });
     static UNINSTALL: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"(?i)^(?:unins\d*|uninst.*|.*uninstall(?:er)?(?:[ ._-].*)?|.+_software_manager)$",
+            r"(?i)^(?:unins\d*|uninst.*|.+uninst|.*uninstall(?:er)?(?:[ ._-].*)?|卸载.*|.+卸载(?:程序)?|.+_software_manager)$",
         )
         .unwrap()
     });
@@ -154,12 +154,75 @@ fn parse(target: &str, dir: &str) -> Option<(String, String)> {
     }
     Some((file.into(), args.into()))
 }
+pub fn unlinked(path: &Path) -> bool {
+    path.ancestors()
+        .all(|q| fs::symlink_metadata(q).is_ok_and(|m| m.file_attributes() & 0x400 == 0))
+}
 fn launchable(file: &str) -> bool {
     let p = Path::new(file);
-    fixed(file)
-        && p.is_file()
-        && p.ancestors()
-            .all(|q| fs::symlink_metadata(q).is_ok_and(|m| m.file_attributes() & 0x400 == 0))
+    fixed(file) && p.is_file() && unlinked(p)
+}
+
+// Only infer a wider root when a registered, interactive uninstaller owns
+// the launcher's subtree. Never widen to a drive or shared parent.
+pub fn inferred_root<'a>(icon_dir: &'a str, target: &str) -> Option<&'a str> {
+    let parent = Path::new(icon_dir).ancestors().skip(1).take(3).find(|p| {
+        let Some(dir) = p.to_str() else { return false };
+        parse(target, dir).is_some_and(|(file, _)| {
+            Path::new(&file)
+                .parent()
+                .is_some_and(|d| d.as_os_str().eq_ignore_ascii_case(p.as_os_str()))
+                && launchable(&file)
+        })
+    })?;
+    let dir = parent.to_str()?;
+    if matches!(
+        parent.file_name()?.to_str()?.to_ascii_lowercase().as_str(),
+        "program files"
+            | "program files (x86)"
+            | "common files"
+            | "windows"
+            | "programdata"
+            | "users"
+            | "games"
+            | "programs"
+            | "apps"
+            | "software"
+    ) {
+        return None;
+    }
+    let child = icon_dir[dir.len()..]
+        .trim_start_matches('\\')
+        .to_ascii_lowercase();
+    matches!(
+        child.as_str(),
+        r"win32\deploy"
+            | r"win64\deploy"
+            | "bin"
+            | r"bin\64bit"
+            | r"bin\32bit"
+            | "launcher"
+            | "client"
+    )
+    .then_some(dir)
+}
+
+pub fn steam_root() -> Option<String> {
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey_with_flags(r"SOFTWARE\Valve\Steam", KEY_READ | KEY_WOW64_32KEY)
+        .and_then(|k| k.get_value::<String, _>("InstallPath"))
+        .ok()
+        .filter(|root| fixed(root) && root.len() > 3)
+}
+
+fn steam_command(id: &str, target: &str, root: &str) -> Option<(String, String)> {
+    let number = id.strip_prefix("Steam App ")?.parse::<u32>().ok()?;
+    let args = format!("steam://uninstall/{number}");
+    let file = format!(r"{}\steam.exe", root.trim_end_matches('\\'));
+    (number > 0
+        && (target.eq_ignore_ascii_case(&format!("\"{file}\" {args}"))
+            || target.eq_ignore_ascii_case(&format!("{file} {args}"))))
+    .then_some((file, args))
 }
 pub fn details(a: &App, k: &RegKey) -> Details {
     let text = |key: &str| k.get_value::<String, _>(key).unwrap_or_default();
@@ -210,6 +273,14 @@ pub fn details(a: &App, k: &RegKey) -> Details {
         if n > 0 && n < path.len() {
             d.file = format!(r"{}\msiexec.exe", String::from_utf16_lossy(&path[..n]));
             d.args = format!("/x {}", a.id);
+        }
+    } else if a.registry & 1 == 0 && a.id.starts_with("Steam App ") {
+        if let Some((file, args)) = steam_root()
+            .and_then(|root| steam_command(&a.id, &d.target, &root))
+            .filter(|(file, _)| launchable(file))
+        {
+            d.file = file;
+            d.args = args;
         }
     } else if let Some((file, args)) =
         parse(&d.target, &a.path).filter(|(file, _)| launchable(file))
@@ -268,6 +339,13 @@ fn launch(d: &Details) -> windows::core::Result<i32> {
         if info.hProcess.is_invalid() {
             return Ok(-1);
         }
+        // Steam can stay open after removal. The UI monitors the game's registration.
+        if d.file.to_ascii_lowercase().ends_with(r"\steam.exe")
+            && d.args.starts_with("steam://uninstall/")
+        {
+            let _ = CloseHandle(info.hProcess);
+            return Ok(-1);
+        }
         let mut code = 0;
         let ok = WaitForSingleObject(info.hProcess, INFINITE) == WAIT_OBJECT_0
             && GetExitCodeProcess(info.hProcess, &mut code).is_ok();
@@ -312,7 +390,12 @@ mod tests {
         let dir = r"C:\Example";
         assert!(super::parse(r#""C:\Example\Uninstall.exe" /show"#, dir).is_some());
         assert!(super::parse(r"C:\Example\setup.exe --uninstall", dir).is_some());
+        assert!(super::parse(r"C:\Example\卸载哔哩哔哩.exe", dir).is_some());
+        assert!(super::parse(r"C:\Example\英雄联盟卸载.exe", dir).is_some());
+        assert!(super::parse(r"C:\Example\TIMUninst.exe", dir).is_some());
         for cmd in [
+            r"C:\Example\卸载工具.exe /silent",
+            r"C:\Example\卸载.exe --force",
             r"C:\Example\setup.exe",
             r"C:\Example\unins000.exe /S",
             r"C:\Example\uninstall.exe --purge",
@@ -323,5 +406,14 @@ mod tests {
         ] {
             assert!(super::parse(cmd, dir).is_none(), "{cmd}");
         }
+    }
+    #[test]
+    fn steam_requires_the_registered_client_and_exact_game_id() {
+        let target = r#""E:\Steam\steam.exe" steam://uninstall/255710"#;
+        let check = |id: &str, cmd: &str| super::steam_command(id, cmd, r"E:\Steam");
+        assert!(check("Steam App 255710", target).is_some());
+        assert!(check("Steam App 42", target).is_none());
+        assert!(check("Steam App 255710", &format!("{target} -silent")).is_none());
+        assert!(check("Steam App 255710", &target.replace("E:", "F:")).is_none());
     }
 }

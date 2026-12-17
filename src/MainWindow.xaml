@@ -1306,6 +1306,7 @@
                     </Grid>
 
                     <Button Grid.Column="6" Tag="uninstall" ToolTip="{Binding ActionHint}" Content="卸载" Style="{StaticResource SoftGreenBtn}" Margin="10,0,0,0" Padding="15,4.5" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="{Binding CanUninstall,Converter={StaticResource vis}}"/>
+                    <Button Grid.Column="6" Tag="settings" Content="系统设置" ToolTip="{Binding ActionHint}" Style="{StaticResource MiniBtn}" Margin="10,0,0,0" Padding="9,4.5" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="{Binding HasSettings,Converter={StaticResource vis}}"/>
                     <Button Grid.Column="6" Tag="manual" Content="手动删除" Style="{StaticResource SoftAmberBtn}" ToolTip="逐个选择文件，确认后永久删除" Margin="10,0,0,0" Padding="9,4.5" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="{Binding ManualButton,Converter={StaticResource vis}}"/>
                     <Border Grid.Column="6" Visibility="{Binding ShowAdvice,Converter={StaticResource vis}}" Background="{Binding AdviceBg}" HorizontalAlignment="Left" Margin="10,0,0,0" VerticalAlignment="Center" CornerRadius="5.5" Padding="8,3">
                       <TextBlock Foreground="{Binding AdviceInk}" Text="{Binding Advice}" FontSize="11" FontWeight="SemiBold"/>
@@ -1335,6 +1336,7 @@
                         <TextBlock Text="{Binding LocationsText}" MaxHeight="110" TextWrapping="Wrap" Foreground="#86868B" FontSize="11" Margin="0,4,0,10"/>
                         <WrapPanel Orientation="Horizontal">
                           <Button Tag="uninstall" Content="卸载软件" ToolTip="{Binding ActionHint}" Style="{StaticResource SoftGreenBtn}" Padding="11,5" Visibility="{Binding CanUninstall,Converter={StaticResource vis}}" Margin="0,0,8,6"/>
+                          <Button Tag="settings" Content="打开系统设置" ToolTip="{Binding ActionHint}" Style="{StaticResource MiniBtn}" Padding="11,5" Visibility="{Binding HasSettings,Converter={StaticResource vis}}" Margin="0,0,8,6"/>
                           <Button Tag="review" Content="关联文件与残留" ToolTip="查看与这个软件有关的文件夹和设置。" Style="{StaticResource MiniBtn}" Padding="11,5" Visibility="{Binding CanReview,Converter={StaticResource vis}}" Margin="0,0,8,6"/>
                           <Button Tag="details" Content="查看文件清单" ToolTip="查看文件名称、大小和完整路径。" Style="{StaticResource SoftGreenBtn}" Padding="11,5" Visibility="{Binding CanClean,Converter={StaticResource vis}}" Margin="0,0,8,6"/>
                           <Button Tag="browse" Content="查看子目录" ToolTip="打开这个文件夹，查看里面的文件和子文件夹。" Style="{StaticResource MiniBtn}" Padding="11,5" Visibility="{Binding HasFolder,Converter={StaticResource vis}}" Margin="0,0,8,6"/>

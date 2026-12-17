@@ -167,7 +167,8 @@ fn publish(idx: &Index, emit: Emit) -> Option<()> {
         b.text(&a.details.args);
         b.number(a.details.keep as usize);
         b.number(a.store_ready as usize);
-        b.number(a.review as usize);
+        // App flags: bit 0 = review only, bit 1 = registry size estimate.
+        b.number(a.review as usize | ((a.estimated as usize) << 1));
         b.maybe()?
     }
     {

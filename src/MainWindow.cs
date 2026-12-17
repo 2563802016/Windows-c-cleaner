@@ -55,7 +55,7 @@ public partial class MainWindowController {
     };
     static readonly string[] Hints = {
         "默认只选推荐项，保留登录、插件和个人文件。",
-        "点击「卸载」启动原厂向导，结束后只复查关联位置。其他盘大小采用登记值。",
+        "点击「卸载」并确认后启动卸载。「系统设置」打开 Windows 应用列表。带「约」的大小为软件登记值。",
         "聊天记录、设置和存档请在软件里管理。",
         "仅列出 100 MB 及以上单文件，虚拟磁盘或镜像请核对后再处理。",
         "个人用户目录仅供容量分析，请在备份后自行整理。",
@@ -734,6 +734,10 @@ public partial class MainWindowController {
                 case "manual": ManualDelete(x); break;
                 case "selectManual": case "selectOptional": case "selectAll": ToggleBulkSelection(x,(string)b.Tag); break;
                 case "uninstall": StartRemoval(x); break;
+                case "settings":
+                    if (ready && !cleaning && x.HasSettings)
+                        Process.Start(new ProcessStartInfo("ms-settings:appsfeatures") { UseShellExecute = true });
+                    break;
                 case "review": Inspect(x); break;
                 case "details": ShowListDialog(x.Name, x.Caption, x.Rule.Files.Select(f => new SheetLine(f.Info, f.Path)), false); break;
             }
@@ -968,9 +972,70 @@ public partial class MainWindowController {
         }
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool EnableWindow(IntPtr hWnd, bool bEnable);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool BringWindowToTop(IntPtr hWnd);
+
+    void RestoreOwnerFocus(Window owner, Window closingSheet) {
+        if (owner == null || !owner.IsLoaded || !owner.IsVisible) return;
+        // If another visible owned dialog is still open on top of owner, focus that instead of bypassing it.
+        foreach (Window ow in owner.OwnedWindows) {
+            if (ow != closingSheet && ow.IsLoaded && ow.IsVisible) {
+                try { ow.Activate(); } catch { }
+                return;
+            }
+        }
+        try {
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(owner).Handle;
+            if (hwnd != IntPtr.Zero) {
+                EnableWindow(hwnd, true);
+                if (owner.WindowState == WindowState.Minimized) {
+                    owner.WindowState = WindowState.Normal;
+                }
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+            }
+            owner.Activate();
+        } catch { }
+    }
+
+    void CloseSheet(Window sheet, bool? dialogResult = null) {
+        if (sheet == null || !sheet.IsLoaded) return;
+        var owner = sheet.Owner;
+        // Re-enable and prepare owner BEFORE closing/destroying the modal HWND so Win32 never drops MainWindow behind other apps.
+        if (owner != null && owner.IsLoaded && owner.IsVisible) {
+            bool hasOtherVisibleOwned = false;
+            foreach (Window ow in owner.OwnedWindows) {
+                if (ow != sheet && ow.IsLoaded && ow.IsVisible) { hasOtherVisibleOwned = true; break; }
+            }
+            if (!hasOtherVisibleOwned) {
+                try {
+                    var hwnd = new System.Windows.Interop.WindowInteropHelper(owner).Handle;
+                    if (hwnd != IntPtr.Zero) EnableWindow(hwnd, true);
+                } catch { }
+            }
+        }
+        if (dialogResult.HasValue) {
+            try {
+                sheet.DialogResult = dialogResult;
+                return;
+            } catch (InvalidOperationException) {
+                // Modeless sheet: fall through to Close().
+            }
+        }
+        try { sheet.Close(); } catch { }
+        if (owner != null) RestoreOwnerFocus(owner, sheet);
+    }
+
     Window CreateSheet(string title, double width, double height, bool resizable) {
         var d = new Window {
             Owner = Window,
+            ShowInTaskbar = false,
             Width = width,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ResizeMode = resizable ? ResizeMode.CanResize : ResizeMode.NoResize,
@@ -993,6 +1058,20 @@ public partial class MainWindowController {
             UseAeroCaptionButtons = false
         };
         WindowChrome.SetWindowChrome(d, chrome);
+
+        // Prevent Win32/WPF owned-dialog teardown from leaving MainWindow disabled or dropping it behind other apps.
+        Window trackedOwner = Window;
+        d.Loaded += (s, e) => { if (d.Owner != null) trackedOwner = d.Owner; };
+        d.IsVisibleChanged += (s, e) => {
+            if (!d.IsVisible) RestoreOwnerFocus(d.Owner ?? trackedOwner, d);
+        };
+        d.Closed += (s, e) => {
+            var owner = trackedOwner ?? Window;
+            RestoreOwnerFocus(owner, d);
+            if (owner != null && owner.IsLoaded) {
+                owner.Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => RestoreOwnerFocus(owner, d)));
+            }
+        };
         return d;
     }
 
@@ -1080,13 +1159,12 @@ public partial class MainWindowController {
 
         var cancelBtn = new Button {
             Content = confirm ? "取消" : "完成",
-            IsCancel = true,
             IsDefault = !confirm,
             Height = 32,
             Padding = new Thickness(18, 0, 18, 0)
         };
         if (!confirm) cancelBtn.Style = (Style)Window.Resources["PrimaryBtn"];
-        cancelBtn.Click += (s, e) => d.DialogResult = false;
+        cancelBtn.Click += (s, e) => CloseSheet(d, false);
         foot.Children.Add(cancelBtn);
 
         if (confirm) {
@@ -1099,7 +1177,7 @@ public partial class MainWindowController {
                 Margin = new Thickness(10, 0, 0, 0),
                 IsDefault = true
             };
-            okBtn.Click += (s, e) => d.DialogResult = true;
+            okBtn.Click += (s, e) => CloseSheet(d, true);
             foot.Children.Add(okBtn);
         }
 
@@ -1125,6 +1203,7 @@ public partial class MainWindowController {
         box.Child = lb;
         root.Children.Add(box);
 
+        d.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) { CloseSheet(d, false); e.Handled = true; } };
         SetSheetContent(d, title, root);
         return d.ShowDialog() == true;
     }
@@ -1163,10 +1242,10 @@ public partial class MainWindowController {
             HorizontalAlignment = HorizontalAlignment.Right,
             Height = 32,
             Padding = new Thickness(22, 0, 22, 0),
-            IsDefault = true,
-            IsCancel = true
+            IsDefault = true
         };
-        ok.Click += (s, e) => d.Close();
+        ok.Click += (s, e) => CloseSheet(d, true);
+        d.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) { CloseSheet(d, false); e.Handled = true; } };
         stack.Children.Add(ok);
         SetSheetContent(d, title, stack);
         d.ShowDialog();
@@ -1300,11 +1379,11 @@ public partial class MainWindowController {
             Height = 32,
             Padding = new Thickness(24, 0, 24, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            IsDefault = true,
-            IsCancel = true
+            IsDefault = true
         };
         DockPanel.SetDock(ok, Dock.Right);
-        ok.Click += (s, e) => d.Close();
+        ok.Click += (s, e) => CloseSheet(d);
+        d.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) { CloseSheet(d); e.Handled = true; } };
         foot.Children.Add(ok);
         root.Children.Add(foot);
         SetSheetContent(d, "清理完成", root);
