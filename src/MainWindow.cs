@@ -36,6 +36,23 @@ public partial class MainWindowController {
 
     static readonly string[] Titles = { "垃圾清理", "已装软件", "应用数据", "大文件", "个人目录", "目录浏览", "空间地图", "C 盘文件" };
     static readonly string[] FilterLabels = { "全部", "推荐", "可选", "缓存分析" };
+    const string RescanHint="重新读取 C 盘文件，刷新占用大小并恢复默认勾选。扫描不会删除文件。";
+    static readonly string[] PageTips = {
+        "按软件查看可以清理的文件。先看推荐项，勾选后再确认删除。",
+        "查看已安装的软件、安装位置和卸载入口。",
+        "查看各软件的设置、存档和其他本地数据占了多少空间。",
+        "查找单个达到 100 MB 的文件。按大小排序，先看最占空间的文件。",
+        "查看桌面、下载、文档等个人文件夹的占用。",
+        "按文件夹逐层查看占用。双击文件夹进入下一级。",
+        "色块越大，占用越多。点击文件夹色块查看里面的内容。",
+        "搜索已扫描到的 C 盘文件，包含系统文件和隐藏文件。受保护的文件不能勾选。"
+    };
+    static readonly string[] FilterTips = {
+        "按软件列出所有能勾选的项目，包括推荐项和可选项。",
+        "默认勾选这些文件，清理会保留登录状态、插件和个人文件。",
+        "默认不勾选。这里包含个人数据，删除登录信息会退出登录，删除存档会丢失进度。",
+        "按用途查看缓存。每类先列能勾选的文件，再列带锁的文件。鼠标停在色条上可看详情。"
+    };
     static readonly string[] Hints = {
         "默认只选推荐项，保留登录、插件和个人文件。",
         "点击「卸载」启动原厂向导，结束后只复查关联位置。其他盘大小采用登记值。",
@@ -73,7 +90,7 @@ public partial class MainWindowController {
         rows = Find<ListBox>("Rows");
         map = Find<Canvas>("Map");
         search = Find<TextBox>("Search");
-        search.ToolTip="名称、拼音、首字母或路径。可组合 *.log、ext:pdf、size:>10mb、dm:今天、type:image、file:、folder:。单引号开头可关闭模糊匹配。";
+        search.ToolTip="输入名字、拼音、首字母或路径来查找。\n输入 *.log 查日志，size:>10mb 查大于 10 MB 的文件，dm:今天 查今天改过的文件。\n可用空格组合多个条件。开头加单引号可关闭模糊匹配。";
 
         AssignChromeIcons();
         BuildNavRail();
@@ -105,6 +122,14 @@ public partial class MainWindowController {
             if (el != null) WindowChrome.SetIsHitTestVisibleInChrome(el, true);
         }
 
+        foreach(string name in new[]{"Heading","CountText"}){
+            var label=T(name);
+            WindowChrome.SetIsHitTestVisibleInChrome(label,true);
+            label.MouseLeftButtonDown+=(s,e)=>{
+                if(e.ClickCount==2)B("BtnMax").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else if(e.LeftButton==MouseButtonState.Pressed)Window.DragMove();
+            };
+        }
         B("BtnClose").Click += (s, e) => Window.Close();
         B("BtnMin").Click += (s, e) => { Window.WindowState = WindowState.Minimized; };
         B("BtnMax").Click += (s, e) => {
@@ -175,7 +200,7 @@ public partial class MainWindowController {
             left.Children.Add(label);
             dock.Children.Add(left);
 
-            var b = new Button { Content = dock, Style = navStyle };
+            var b = new Button { Content = dock, Style = navStyle, ToolTip = PageTips[i] };
             b.Click += (s, e) => Navigate(index, Scanner.Root);
             navButtons[i] = b;
             navIcons[i] = icon;
@@ -191,7 +216,7 @@ public partial class MainWindowController {
         var segStyle = (Style)Window.Resources["SegBtn"];
         for (int i = 0; i < FilterLabels.Length; i++) {
             int idx = i;
-            var chip = new Button { Content = FilterLabels[i], Style = segStyle };
+            var chip = new Button { Content = FilterLabels[i], Style = segStyle, ToolTip = FilterTips[i] };
             chip.Click += (s, e) => {
                 trashFilter = idx;
                 StyleFilterChips();
@@ -221,7 +246,8 @@ public partial class MainWindowController {
         rows.PreviewKeyDown+=KeyOnTree;
         B("ToggleTree").Click+=(s,e)=>ToggleAll();
         B("Sort").Click += (s, e) => {
-            if(search.Text.Trim().Length==0)ascending=!ascending;
+            if(cacheAnalysis)cacheAscending=!cacheAscending;
+            else if(search.Text.Trim().Length==0)ascending=!ascending;
             else if(rankRows){rankRows=false;ascending=false;}
             else if(!ascending)ascending=true;
             else{rankRows=true;ascending=false;}
@@ -327,13 +353,24 @@ public partial class MainWindowController {
                 usedStatic.Background = Color("#059669");
             }
 
-            double trackW = Find<Grid>("Track").ActualWidth;
+            var track=Find<Grid>("Track");
+            double trackW = track.ActualWidth;
             long cleanSlice = Math.Min(used, Math.Max(0, cleanableBytes));
             long staticSlice = Math.Max(0, used - cleanSlice);
             double wTotal = total > 0 ? trackW * ((double)used / total) : 0;
             double wClean = total > 0 ? Math.Max(cleanSlice > 0 ? 4 : 0, trackW * ((double)cleanSlice / total)) : 0;
             double wStatic = Math.Max(0, wTotal - wClean);
 
+            var driveTip=(ToolTip)Find<Border>("DriveCard").ToolTip;
+            driveTip.Content=new {
+                Total=Entry.Format(total), Used="已用 "+Entry.Format(used)+"，占总容量的 "+percent.ToString("P1"),
+                UsedColor=usedStatic.Background, OtherLabel=ready?"其他已用空间（含系统和锁定文件）":"已用空间",
+                Other=Entry.Format(staticSlice), Available=ready?Entry.Format(cleanableBytes):"待统计", Free=Entry.Format(space),
+                Explanation=ready?"浅绿色包含推荐项和可选项。默认勾选的推荐项共 "+T("Recommended").Text+"。本次已选大小见「垃圾清理」右下角。":
+                    "扫描完成后，这里会显示可勾选和推荐清理的大小。"
+            };
+            badge.ToolTip="C 盘已用 "+percent.ToString("P1")+"，剩余 "+Entry.Format(space)+"。"+
+                (percent>=0.78?"可先清理推荐项。":"当前空间充足。");
             usedStatic.Width = wStatic;
             usedClean.Width = Math.Min(wTotal, wClean);
             usedStatic.CornerRadius = wClean > 0 ? new CornerRadius(5, 0, 0, 5) : new CornerRadius(5);
@@ -363,8 +400,13 @@ public partial class MainWindowController {
         Show("Up", false);
         B("Clean").IsEnabled = false;
         T("Selection").Text = "";
+        T("Selection").ToolTip=null;
+        T("Status").ToolTip="正在统计已读到的文件和目录。扫描不会删除文件。";
+        B("Clean").ToolTip="扫描完成后可以选择要清理的文件。";
         T("EmptyHint").Text = "";
         T("Heading").Text = "正在扫描";
+        T("Heading").ToolTip=null;
+        T("CountText").ToolTip=null;
         T("CountText").Text = "";
         T("Amount").Text = "—";
         T("Recommended").Text = "—";
@@ -382,7 +424,10 @@ public partial class MainWindowController {
         view = children = null;
         roots.Clear();visible=null;rows.ItemsSource=null;
         map.Children.Clear();
-        for (int i = 0; i < navCounts.Length; i++) navCounts[i].Text = "";
+        for (int i = 0; i < navCounts.Length; i++) {
+            navCounts[i].Text = "";
+            navButtons[i].ToolTip=PageTips[i];
+        }
 
         if(stop!=null)stop.Cancel();
         if(scan!=null)scan.Dispose();
@@ -394,6 +439,7 @@ public partial class MainWindowController {
         T("EmptyTitle").Text = "正在只读分析 C 盘空间";
         T("Hint").Text = "全盘只读索引  ·  系统文件与未核验内容锁定";
         T("RefreshLabel").Text = "停止";
+        B("Refresh").ToolTip="停止本次扫描。文件会保留。";
         timer.Start();
 
         try {
@@ -414,22 +460,23 @@ public partial class MainWindowController {
             Show("Busy", false);
             Find<Ellipse>("StatusDot").Fill = Color("#8E8E93");
             T("SidebarShieldText").Text = "扫描已中断";
+            T("Status").ToolTip="本次扫描没有完成。点「重新扫描」重新统计。";
             T("EmptyHint").Text = "点击右上方「重新扫描」开始";
             T("EmptyTitle").Text = ex is OperationCanceledException ? "扫描已停止" : ex.Message;
         } finally {
             timer.Stop();
             T("RefreshLabel").Text = "重新扫描";
+            B("Refresh").ToolTip=RescanHint;
         }
     }
 
     void UpdateTotals(){
         var cleanable = scan.Pages[0].Where(x => x.CanClean).ToList();
         cleanableBytes = scan.AppLocations.Sum(x=>x.SelectableBytes);
-        T("Amount").ToolTip="包含推荐、可选和待确认项。清理后会统一列出未删除的文件和原因。";
-        Drive();
 
         T("Amount").Text = Entry.Format(cleanableBytes);
         T("Recommended").Text = Entry.Format(cleanable.Where(x => x.Rule.Auto).Sum(x => x.Size));
+        Drive();
 
         for (int i = 0; i < 5; i++) {
             navCounts[i].Text = (i==0?scan.AppLocations.Select(r=>r.OwnerLabel).Distinct(StringComparer.OrdinalIgnoreCase).Count():scan.Pages[i].Count).ToString();
@@ -439,6 +486,11 @@ public partial class MainWindowController {
         T("SidebarShieldText").Text = Program.IsAdministrator()?"管理员扫描完成":"扫描完成";
         T("Status").ToolTip = scan.ScanMethod+" · 已扫描可读目录合计 " + Entry.Format(scan.Dirs.ContainsKey(Scanner.Root) ? scan.Dirs[Scanner.Root] : 0);
         navCounts[7].Text=scan.Count.ToString("N0");
+        for(int i=0;i<navCounts.Length;i++){
+            string count=navCounts[i].Text;
+            string unit=i==0?" 组":i==7?" 个文件":" 项";
+            navButtons[i].ToolTip=Titles[i]+(count.Length>0?"  ·  "+count+unit:"")+"\n"+PageTips[i];
+        }
         T("Status").Text = string.Format("{0:N0} 文件 · {1:N0} 目录",scan.Count,scan.Dirs.Count);
     }
 
@@ -554,7 +606,8 @@ public partial class MainWindowController {
             }
         }
 
-        if(q.Length>0 && rankRows)view=filtered.ToList();
+        if(cacheAnalysis)view=filtered.OrderBy(e=>!e.PathSelectable).ThenBy(e=>cacheAscending?e.Size:-e.Size).ToList();
+        else if(q.Length>0 && rankRows)view=filtered.ToList();
         else if (page == 0) {
             view = (ascending
                 ? filtered.OrderBy(x => x.IsProtected ? 1 : 0).ThenBy(x => x.ListBytes)
@@ -570,12 +623,19 @@ public partial class MainWindowController {
 
         string titleText = page >= 5 ? folder : Titles[page];
         T("Heading").Text = titleText;
-        T("Heading").ToolTip = titleText;
+        T("Heading").ToolTip = page>=5?folder:PageTips[page];
+        T("CountText").ToolTip=cacheAnalysis?"当前结果的分类数。展开分类可看每项的文件数和大小。":
+            appTree?"按软件分组，搜索后只统计匹配的组。":"当前列表中匹配的"+(useTree?"分类数。":"项目数。");
+        T("TypeHead").ToolTip=cacheAnalysis?"统计这类文件的总个数，带锁的文件也算在内。一项可以包含多个文件。":
+            appTree?"当前列表中匹配到的文件共占多少空间。右侧显示其中能勾选的大小。":"显示项目类型或这个分类包含的项目数。";
+        T("AdviceHead").ToolTip=page==0?"点击展开查看明细。只有勾选并确认的文件才会被清理。":"查看操作建议，点击项目展开详情。";
+        B("Sort").ToolTip=cacheAnalysis?"点击切换总大小的排序。每类里可勾选项始终在前，已锁定项在后。":
+            q.Length>0?"点击切换相关性、从大到小、从小到大。":appTree?"按可勾选的大小排序，再点一次反向排列。":"点击切换从大到小或从小到大。";
         T("CountText").Text = view.Count + " 项";
 
-        if(cacheAnalysis)T("Hint").Text="本页只读。要清理，请到「全部」里勾选。";
-        else if(page==6)T("Hint").Text="已展示 "+Entry.Format(view.Sum(x=>Math.Max(0,x.Size)))+"（不含 Windows 与未读区），点击色块下钻。";
-        B("Sort").Content = q.Length>0 && rankRows?(appTree?"可勾选":"相关性"):(appTree?"可勾选":"大小")+(ascending?"  ↑":"  ↓");
+        rows.Tag=cacheAnalysis?"analysis":null;
+        if(page==6)T("Hint").Text="已展示 "+Entry.Format(view.Sum(x=>Math.Max(0,x.Size)))+"（不含 Windows 与未读区），点击色块下钻。";
+        B("Sort").Content = cacheAnalysis?"总大小"+(cacheAscending?"  ↑":"  ↓"):q.Length>0 && rankRows?(appTree?"可勾选":"相关性"):(appTree?"可勾选":"大小")+(ascending?"  ↑":"  ↓");
         BindRows(q);
 
         Show("Rows", page != 6);
@@ -596,36 +656,51 @@ public partial class MainWindowController {
     void UpdateSelectionSummary() {
         if (!ready) return;
         if(useTree && visible!=null)foreach(var e in visible.Where(n=>n.IsBranch))e.RefreshSelection();
-        int checkedCount=appTree?view.Count(x=>x.HasSelection):0;
-        long checkedSize=appTree?view.Sum(x=>x.CheckedBytes):0;
-        T("Selection").Text = cacheAnalysis
-            ? "只读  ·  匹配占用 "+Entry.Format(view.Sum(x=>x.Size))
-            : page == 0
+        int checkedCount=page==0?view.Count(x=>x.HasSelection):0;
+        long checkedSize=page==0?view.Sum(x=>x.CheckedBytes):0;
+        T("Selection").Text = page == 0
             ? "已选 " + checkedCount + " 项  ·  " + Entry.Format(checkedSize)
             : page==1 ? "展开查看操作" : page>=6 ? "只读" : "当前视图仅用于空间分析";
-        if(appTree){
+        if(cacheAnalysis){
+            T("Hint").Text="已分析 "+Entry.Format(view.Sum(x=>x.Size))+(view.Any(e=>e.ManualMarked)?"，已选待确认项，删除后无法恢复。":"，带锁的文件不会删除。");
+        }else if(appTree){
             if(view.Any(e=>e.ManualMarked))T("Hint").Text="已选待确认项。点「仅选推荐」可取消这些选择。";
             else if(search.Text.Trim().Length>0)T("Hint").Text="只清理搜索结果里已勾选的文件。";
             else if(trashFilter==2)T("Hint").Text="默认不选。勾选个人数据后会永久删除所选内容。";
             else if(view.Any(x=>x.Parts.Any(p=>p.Chosen&&!p.Rule.Auto)))T("Hint").Text="已勾选可选项。点「仅选推荐」恢复默认选择。";
             else T("Hint").Text=Hints[0];
         }
-        Show("Clean", !cacheAnalysis);
+        Show("Clean", true);
         B("Clean").Content = page == 0 ? (search.Text.Trim().Length > 0 ? "清理筛选所选" : "清理所选") : "前往垃圾清理";
         B("Clean").IsEnabled = page != 0 || checkedCount > 0;
-        Show("SelectAuto", appTree);
-        Show("SelectNone", appTree);
+        Show("SelectAuto", page==0);
+        Show("SelectNone", page==0);
         if(page>=6){
             int n=selectedFiles.Count;
             T("Selection").Text=n==0?"非核心文件可手动选择":"已选 "+n+" 个文件 · "+Entry.Format(selectedFiles.Values.Sum(x=>x.Size));
             B("Clean").Content="删除所选文件";
             B("Clean").IsEnabled=n>0;
         }
+        if(page==0){
+            B("SelectAuto").ToolTip=cacheAnalysis?"只勾选当前缓存列表中的推荐项，取消列表里其他勾选。":
+                "恢复全盘默认勾选，取消可选项和待确认项的选择，并清空搜索。";
+            B("SelectNone").ToolTip=cacheAnalysis?"只取消当前缓存列表中的勾选，保留其他选择。":"取消全部清理项的勾选，并清空搜索。";
+        }
+        bool picking=page==0||page>=6;
+        T("Selection").ToolTip=page==0?"只统计当前列表中已勾选的项目，收起的也算。\n正在使用的文件会跳过，实际腾出的空间以清理结果为准。":
+            page>=6?"统计本次勾选的文件，包含其他页的选择。更改搜索条件会清空选择。":"这里用于查看空间占用。";
+        B("Clean").ToolTip=!picking?"打开「全部」，查看可以勾选的清理项。":
+            !B("Clean").IsEnabled?"先勾选要清理的文件。":"先显示本次选中的文件。确认后永久删除，不进回收站。";
         if(cleaning)B("Clean").IsEnabled=false;
     }
 
     void Choose(bool auto) {
         if (!ready) return;
+        if(cacheAnalysis){
+            foreach(var row in view.Where(e=>e.PathSelectable))row.Selection=auto&&!row.ManualPath&&row.Parts.All(p=>p.Rule.Auto);
+            UpdateSelectionSummary();
+            return;
+        }
         foreach (var x in scan.Pages[0]) {
             if (x.CanClean) x.Chosen = auto && x.Rule.Auto;
         }
@@ -1169,7 +1244,7 @@ public partial class MainWindowController {
         grid.ColumnDefinitions.Add(new ColumnDefinition());
 
         AddReportCard(grid, 0, "已删除文件", res.DeletedCount.ToString("N0") + " 个", res.FailedCount==0?"全部处理完成":"未删除 "+res.FailedCount+" 个", "#1D1D1F");
-        AddReportCard(grid, 1, "文件大小合计", Entry.Format(res.DeletedBytes), "句柄核验通过", "#059669");
+        AddReportCard(grid, 1, "文件大小合计", Entry.Format(res.DeletedBytes), "仅统计已删除的文件", "#059669");
         string deltaText = res.NetChange >= 0 ? ("+" + Entry.Format(res.NetChange)) : ("-" + Entry.Format(-res.NetChange));
         AddReportCard(grid, 2, "C 盘净变化", deltaText, "可用 " + Entry.Format(res.FreeAfter), "#059669");
         root.Children.Add(grid);
@@ -1209,6 +1284,7 @@ public partial class MainWindowController {
         var foot=new DockPanel{LastChildFill=false};
         if(related.Count>0){
             var inspect=new Button{
+                ToolTip="查看同一文件夹里本次没有选择的文件。这些文件已保留。",
                 Content="同目录其他清理项 ("+related.Count.ToString("N0")+")",
                 Style=(Style)Window.Resources["SoftSlateBtn"],
                 Height=32, Padding=new Thickness(14,0,14,0),
@@ -1240,6 +1316,7 @@ public partial class MainWindowController {
             Background = Color("#F5F5F7"),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(12, 10, 12, 10),
+            ToolTip = col==0?"成功删除的文件个数。没删掉的文件会单独列出原因。":col==1?"把本次成功删除的文件大小相加。磁盘实际腾出的空间请看「C 盘净变化」。":"清理后和清理前相比，C 盘可用空间增加或减少了多少。其他软件同时写入文件也会影响结果。",
             Margin = new Thickness(col == 0 ? 0 : 5, 0, col == 2 ? 0 : 5, 0)
         };
         var s = new StackPanel();

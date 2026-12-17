@@ -19,7 +19,9 @@ class QA {
     return null;
  }
  static void SaveScreen(Window w,string file){
-   var root=(FrameworkElement)w.Content;
+   SaveElement((FrameworkElement)w.Content,file);
+ }
+ static void SaveElement(FrameworkElement root,string file){
    var img=new RenderTargetBitmap((int)root.ActualWidth,(int)root.ActualHeight,96,96,PixelFormats.Pbgra32);
    img.Render(root);
    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(img));
@@ -90,6 +92,27 @@ class QA {
    Check(scan.AppLocations.Where(x=>x.Evidence.Any(f=>f.Full==locked)).All(x=>x.ManualPath&&!x.ManualMarked),"busy sample not preselected");
    Check(scan.Files.Any(x=>x.Full==locked),"locked file still indexed");
    Check(chips.Children.Cast<Button>().Select(x=>x.Content as string).SequenceEqual(new[]{"全部","推荐","可选","缓存分析"}),"cleanup and analysis filters");
+   Func<string,string> tipText=key=>((FrameworkElement)w.FindName(key)).ToolTip as string??"";
+   Check(chips.Children.Cast<Button>().All(b=>b.ToolTip!=null)&&new[]{"NavGroup1","NavGroup2"}.SelectMany(k=>((Panel)w.FindName(k)).Children.Cast<Button>()).All(b=>b.ToolTip!=null),"navigation and filter hover explanations");
+   var disk=(Border)w.FindName("DriveCard");
+   var diskTip=(ToolTip)disk.ToolTip;
+   diskTip.Measure(new Size(500,500));
+   diskTip.Arrange(new Rect(diskTip.DesiredSize));
+   diskTip.UpdateLayout();
+   if(args.Length>0)SaveElement(diskTip,args[0]+".disk-tip.png");
+   foreach(string key in new[]{"Recommended","Amount","Free"}){
+       string size=((TextBlock)w.FindName(key)).Text.Replace("可用","").Trim();
+       Check(Find(diskTip,typeof(TextBlock),v=>((TextBlock)v).Text.Contains(size))!=null,"disk hover shows "+key);
+   }
+   foreach(string key in new[]{"UsedStatic","UsedClean","Track","UsedText","Amount","Recommended","Free","Percent"}){
+       var part=(FrameworkElement)w.FindName(key);
+       if(part.ActualWidth==0)continue;
+       var pt=part.TranslatePoint(new Point(part.ActualWidth*(key=="Track"?0.99:0.5),part.ActualHeight/2),disk);
+       var hit=disk.InputHitTest(pt) as DependencyObject;
+       while(hit!=null&&ToolTipService.GetToolTip(hit)==null)hit=VisualTreeHelper.GetParent(hit);
+       Check(hit==disk,"disk hover area includes "+key);
+   }
+   Check(tipText("SelectAuto").Contains("全盘")&&tipText("TypeHead").Contains("匹配"),"application list hover scope");
    var previewGuide=w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
        var dialog=w.OwnedWindows.Cast<Window>().Single();
        dialog.UpdateLayout();
@@ -99,22 +122,100 @@ class QA {
    ((Button)w.FindName("GuideBtn")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
    Check(previewGuide.Status==DispatcherOperationStatus.Completed,"top left guide opens and closes");
    filter(3);
-   var analysis=list.Items.Cast<Entry>().ToList();
+   Check(tipText("SelectAuto").Contains("当前缓存列表")&&tipText("TypeHead").Contains("带锁")&&tipText("Sort").Contains("总大小"),"cache hover scope");
+   var analysis=list.Items.Cast<Entry>().Where(b=>b.IsBranch&&b.MoreFor==null).ToList();
    Check(analysis.All(b=>b.Children.All(c=>!string.IsNullOrEmpty(c.Note))),"cache advice is visible");
    foreach(var branch in analysis)Console.WriteLine("Analysis {0} {1} {2}",branch.Name,branch.Type,branch.Display);
-   Check(analysis.Count>0 && analysis.All(b=>b.IsBranch&&b.Size==b.Children.Sum(c=>c.Size)&&!b.ShowBulkSelection),"analysis totals include read-only matches");
+   Check(analysis.Count==4&&new System.Collections.Generic.HashSet<string>(analysis.Select(b=>b.Name)).SetEquals(new[]{"软件和系统缓存","网页缓存和缩略图","个人数据","其他文件"}),"original four cache categories");
+   Check(analysis.All(b=>!b.Open&&!b.Locked&&b.Note.Contains("可勾选")&&b.Note.Contains("已锁定")),"categories start collapsed and summarize both kinds of entries");
+   Check(analysis.All(b=>b.Size==b.Children.Sum(c=>c.Size)&&b.Children.SequenceEqual(b.Children.OrderBy(c=>!c.PathSelectable).ThenByDescending(c=>c.Size))),"in every category selectable first, locked last, sorted by size");
+   Check(analysis.All(b=>{
+       long available=b.Children.Sum(c=>c.SelectableBytes);
+       long lockedBytes=b.Children.Where(c=>c.Locked).Sum(c=>c.Size);
+       return b.Size==available+lockedBytes && b.SelectableLabel.Contains(Entry.Format(available)) && b.LockedLabel.Contains(Entry.Format(lockedBytes))
+           && (available==0?b.Bar==0:lockedBytes==0?b.Bar==96:b.Bar>0&&b.Bar<96&&Math.Abs(b.Bar-96.0*available/b.Size)<=2);
+   }),"cache bar splits total bytes by eligibility including locked files");
+   Check(analysis.All(b=>{
+       var item=list.ItemContainerGenerator.ContainerFromItem(b);
+       var fill=(Border)Find(item,typeof(Border),v=>((Border)v).Name=="SizeFill");
+       var track=(Border)Find(item,typeof(Border),v=>((Border)v).Name=="SizeTrack");
+       return fill!=null&&track!=null&&fill.IsVisible&&Math.Abs(fill.ActualWidth-b.Bar)<1&&track.ActualWidth==96
+           && fill.Background==w.FindResource("SelectableColor") && track.Background==w.FindResource("LockedColor");
+   }),"rendered cache colors and widths match each category");
    Check(analysis.All(b=>b.RowType==b.Children.Sum(c=>c.Evidence.Count).ToString("N0")+" 个文件") &&
-       ((TextBlock)w.FindName("Selection")).Text.Contains(Entry.Format(analysis.Sum(b=>b.Size))),"analysis file counts and total bytes");
-   Check(scan.CacheAnalysis.All(c=>!c.PathSelectable&&c.Locked&&c.Size==c.ListBytes&&c.PathSize==c.Display)&&!((Button)w.FindName("Clean")).IsVisible,"analysis read only");
+       ((TextBlock)w.FindName("Hint")).Text.Contains(Entry.Format(analysis.Sum(b=>b.Size))),"analysis file counts and total bytes");
+   var selectable=analysis.SelectMany(b=>b.Children).Where(c=>c.PathSelectable).ToList();
+   var lockedItems=analysis.SelectMany(b=>b.Children).Where(c=>!c.PathSelectable).ToList();
+   Check(selectable.Count>0&&selectable.All(c=>scan.AppLocations.Contains(c)&&!c.Locked)&&((Button)w.FindName("Clean")).IsVisible,"analysis shares the exact entries, notes and choices with All");
+   Check(lockedItems.Count>0&&lockedItems.All(c=>c.Locked&&!c.CanManual&&!c.Note.StartsWith("可以清理")),"locked matches cannot be selected");
+   Check(lockedItems.Where(c=>c.Path.Contains("DeliveryOptimization")).All(c=>c.Note.Contains("Windows")),"Windows download cache description");
+   var lockedRow=lockedItems.First();
+   lockedRow.Selection=true;
+   Check(!lockedRow.HasSelection&&!lockedRow.Chosen,"locked entry rejects selection");
    var analyzed=scan.CacheAnalysis.SelectMany(c=>c.Evidence).ToList();
    Check(analyzed.Count==analyzed.Distinct().Count(),"cache matches counted once");
    var sampleCache=scan.CacheAnalysis.Where(x=>x.Path==Path.Combine(folder,@"payload\a\b\Cache")).ToList();
-   Check(sampleCache.Any(x=>x.Type=="账号和登录信息"&&x.Size==27)&&sampleCache.Any(x=>x.Type=="未识别的文件"&&x.Size==11),"mixed directory split by file");
+   Check(sampleCache.Any(x=>x.LocationType=="账号和登录信息"&&x.Size==27)&&sampleCache.Any(x=>x.LocationType=="未识别的文件"&&x.Size==11),"mixed directory split by file");
    string exportPath=Path.Combine(folder,"analysis.csv");
    Cleaner.ExportCsv(exportPath,sampleCache);
    string csv=File.ReadAllText(exportPath);
-   Check(sampleCache.All(x=>csv.Contains(x.Type)&&csv.Contains(x.Note)&&csv.Contains(",只读,"+x.Display+","+x.Size+",")),"analysis export includes explanation and actual sizes");
+   Check(sampleCache.All(x=>csv.Contains(x.Type)&&csv.Contains(x.Note)&&csv.Contains(","+x.PathAdvice+","+x.Display+","+x.Size+",")),"analysis export includes explanation and actual sizes");
    save("analysis");
+   foreach(var branch in analysis){
+       var item=list.ItemContainerGenerator.ContainerFromItem(branch);
+       var target=(Grid)Find(item,typeof(Grid),v=>((Grid)v).Name=="SizeColumn");
+       var tip=target.ToolTip as ToolTip;
+       Check(tip!=null && target.Background!=null && target.ActualHeight>=60,"size bar and number share a hover target");
+       tip.PlacementTarget=target;
+       tip.Measure(new Size(500,500));
+       tip.Arrange(new Rect(tip.DesiredSize));
+       tip.UpdateLayout();
+       if(args.Length>0 && branch==analysis[0])SaveElement(tip,args[0]+".cache-tip.png");
+       foreach(var label in new[]{branch.Name,"总占用 "+branch.Display,branch.SelectableLabel,branch.LockedLabel,branch.CacheSelectionHint})
+           Check(Find(tip,typeof(TextBlock),v=>((TextBlock)v).Text==label)!=null,"tooltip shows "+label);
+       if(branch==analysis[0]){
+           var choice=branch.Children.FirstOrDefault(e=>e.PathSelectable);
+           if(choice!=null){
+               bool? initial=choice.Selection;
+               string before=branch.CacheSelectionHint;
+               choice.Selection=initial!=true;
+               branch.RefreshSelection();
+               tip.UpdateLayout();
+               Check(before!=branch.CacheSelectionHint && Find(tip,typeof(TextBlock),v=>((TextBlock)v).Text==branch.CacheSelectionHint)!=null,"open hover details follow selection");
+               choice.Selection=initial;
+               branch.RefreshSelection();
+           }
+       }
+       tip.ClearValue(ToolTip.PlacementTargetProperty);
+   }
+   var sizeSort=(Button)w.FindName("Sort");
+   sizeSort.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   var sorted=list.Items.Cast<Entry>().Where(b=>b.IsBranch&&b.MoreFor==null).ToList();
+   Check(sorted.All(b=>b.Children.SequenceEqual(b.Children.OrderBy(c=>!c.PathSelectable).ThenBy(c=>c.Size))),"ascending sort keeps locked entries below selectable items per category");
+   sizeSort.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   analysis=list.Items.Cast<Entry>().Where(b=>b.IsBranch&&b.MoreFor==null).ToList();
+   var automatic=analysis.SelectMany(b=>b.Children).FirstOrDefault(e=>e.Selection==true);
+   if(automatic!=null){
+       automatic.Selection=false;
+       filter(0);
+       Check(scan.AppLocations.Contains(automatic)&&!automatic.HasSelection,"analysis checkbox changes All");
+       filter(3);
+       ((Button)w.FindName("SelectAuto")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+       Check(automatic.Selection==true&&scan.CacheAnalysis.All(e=>!e.ManualMarked),"recommended restores only safe cache choices");
+       analysis=list.Items.Cast<Entry>().Where(b=>b.IsBranch&&b.MoreFor==null).ToList();
+   }
+   var flip=p.GetType().GetMethod("ToggleBranch",flags);
+   var toggleTree=(Button)w.FindName("ToggleTree");
+   var mixed=analysis.First(b=>b.Children.Any(c=>c.PathSelectable)&&b.Children.Any(c=>c.Locked));
+   flip.Invoke(p,new object[]{mixed});
+   w.UpdateLayout();
+   Check(mixed.Open&&(string)toggleTree.Content=="全部展开","expand all remains available after opening a single category");
+   toggleTree.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   w.UpdateLayout();
+   Check(analysis.All(b=>b.Open)&&list.Items.Count==scan.CacheAnalysis.Count+analysis.Count&&list.Items.Cast<Entry>().All(e=>e.MoreFor==null)&&(string)toggleTree.Content=="全部收起","expand all includes all entries beyond the first 20");
+   save("analysis-expanded");
+   toggleTree.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   Check(list.Items.Count==analysis.Count&&analysis.All(b=>!b.Open)&&(string)toggleTree.Content=="全部展开","collapse all returns to four categories");
    double originalWidth=w.Width;
    w.Width=w.MinWidth;
    save("analysis-narrow");
@@ -124,7 +225,17 @@ class QA {
    box.Text=Path.Combine(folder,@"payload\a\b\Cache");
    w.UpdateLayout();
    Check(list.Items.Cast<Entry>().Count(x=>x.IsLocation)==2,"analysis search shows matching rows");
+   Check(list.Items.Cast<Entry>().Where(b=>b.IsBranch).All(b=>b.Bar==96 && b.LockedLabel.Contains("0 项")),"filtered bar uses only the matching files");
    save("analysis-search");
+   var here=sampleCache.Single(x=>x.Size==27);
+   here.Selection=true;
+   p.GetType().GetMethod("UpdateSelectionSummary",flags).Invoke(p,null);
+   Check(((Button)w.FindName("Clean")).IsEnabled&&here.ManualMarked&&sampleCache.Single(x=>x.Size==11).Selection==false,"select one analysis item in a mixed folder");
+   var cancelConfirm=w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>w.OwnedWindows.Cast<Window>().Single().Close()));
+   ((Button)w.FindName("Clean")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   Check(cancelConfirm.Status==DispatcherOperationStatus.Completed&&File.Exists(here.Evidence[0].Full),"analysis routes manual choices through confirmation and supports cancel");
+   ((Button)w.FindName("SelectNone")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   Check(!here.ManualMarked&&!((Button)w.FindName("Clean")).IsEnabled&&scan.Recommended.All(c=>c.Selection==true),"clear filtered choices leaves unrelated recommendations unchanged");
    box.Clear();
    filter(0);
    top=list.Items.Cast<Entry>().ToList();
@@ -278,6 +389,7 @@ class QA {
    go(6,Scanner.Root);
    await System.Threading.Tasks.Task.Delay(400);
    Check(((Canvas)w.FindName("Map")).Children.Count>1,"map rendered");
+   Check(((Canvas)w.FindName("Map")).Children.Cast<FrameworkElement>().All(t=>t.ToolTip!=null)&&tipText("MapDepth").Contains("双层"),"map hover explains tiles and layers");
    save("map");
    go(6,folder);
    box.Text="folder:";
@@ -293,6 +405,7 @@ class QA {
    go(7,Scanner.Root);
    for(int wait=0;wait<100&&list.Items.Count!=250;wait++)await System.Threading.Tasks.Task.Delay(50);
    Check(list.Items.Count==250 && list.Items.Cast<Entry>().All(x=>x.AppIcon!=null),"paged full disk and icons");
+   Check(tipText("FileKind").Contains("筛选") && tipText("Next").Contains("保留") && tipText("Selection").Contains("其他页"),"file search hover explains selection scope");
    save("all");
    ((Button)w.FindName("Next")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
    Check(((TextBox)w.FindName("PageInput")).Text=="2","next page");

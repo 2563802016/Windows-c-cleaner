@@ -144,6 +144,7 @@ public partial class MainWindowController {
         EnableFiles(view);
         appIcons.ApplyToBrowser(view);
         T("CountText").Text=n.ToString("N0")+" 项";
+        T("CountText").ToolTip=matched==null?"当前文件夹里的文件和子文件夹总数。":"所有页的匹配结果总数。";
         Find<TextBox>("PageInput").Text=(n==0?0:1+offset/PageSize).ToString();T("PageNo").Text="/ "+((n+PageSize-1)/PageSize);
         B("Prev").IsEnabled=offset>0;B("Next").IsEnabled=offset+PageSize<n;
         double max=view.Count==0?1:Math.Max(1,view.Max(x=>x.Size));
@@ -190,7 +191,7 @@ public partial class MainWindowController {
         if(x.IsLocation){
             var filesForCleanup=x.Evidence.OrderByDescending(f=>f.Size);
             if(x.CacheMatch){
-                ShowListDialog(x.Name+" · 缓存明细",x.Note+"\n"+x.Evidence.Count.ToString("N0")+" 个文件  ·  "+x.Display+"  ·  本页只读，能勾选的文件在「全部」里",
+                ShowListDialog(x.Name+" · 缓存明细",x.Note+"\n"+x.Evidence.Count.ToString("N0")+" 个文件  ·  "+x.Display+"  ·  此项不可删除",
                     filesForCleanup.Select(f=>SheetLine.File(f,"只读")),false);
                 return;
             }

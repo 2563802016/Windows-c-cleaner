@@ -37,7 +37,7 @@ public partial class MainWindowController {
         progressWindow=null;
         T("RefreshLabel").Text="重新扫描";
         Find<System.Windows.Shapes.Path>("RefreshIcon").Data=Icons.Refresh;
-        B("Refresh").ToolTip=null;
+        B("Refresh").ToolTip=RescanHint;
     }
 
     Window ProgressSheet(string title,BatchProgress progress,int total,out DispatcherTimer pulse){
@@ -59,6 +59,7 @@ public partial class MainWindowController {
 
         var counterText=new TextBlock{FontFamily=new FontFamily("Segoe UI"),FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=Color("#047857")};
         var counterPill=new Border{
+            ToolTip="左边是已处理数量，右边是本阶段的总数。",
             Background=Color("#E8F8F0"),BorderBrush=Color("#BEEAD3"),BorderThickness=new Thickness(1),
             CornerRadius=new CornerRadius(6),Padding=new Thickness(9,3,9,3),Margin=new Thickness(12,0,0,0),
             VerticalAlignment=VerticalAlignment.Center,Child=counterText,
@@ -69,13 +70,13 @@ public partial class MainWindowController {
         header.Children.Add(counterPill);
 
         var titles=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
-        var caption=new TextBlock{Text=title,FontSize=15.5,FontWeight=FontWeights.Bold,Foreground=Color("#1D1D1F"),TextTrimming=TextTrimming.CharacterEllipsis};
+        var caption=new TextBlock{Text=title,ToolTip=title,FontSize=15.5,FontWeight=FontWeights.Bold,Foreground=Color("#1D1D1F"),TextTrimming=TextTrimming.CharacterEllipsis};
         titles.Children.Add(caption);
         titles.Children.Add(new TextBlock{Text="正在安全处理，可继续浏览主窗口",FontSize=11.5,Foreground=Color("#86868B"),Margin=new Thickness(0,2,0,0)});
         header.Children.Add(titles);
         body.Children.Add(header);
 
-        var bar=new ProgressBar{Maximum=Math.Max(1,total),Height=7,Foreground=Color("#059669"),
+        var bar=new ProgressBar{ToolTip="显示当前阶段的处理进度，完成后会列出实际清理结果。",Maximum=Math.Max(1,total),Height=7,Foreground=Color("#059669"),
             Background=Color("#E6F6EE"),BorderThickness=new Thickness(0),Margin=new Thickness(0,0,0,12)};
         var path=new TextBlock{Text=progress.Path,TextTrimming=TextTrimming.CharacterEllipsis,FontSize=12,Foreground=Color("#3A3A3C")};
         var pathBox=new Border{
@@ -94,6 +95,7 @@ public partial class MainWindowController {
             bar.IsIndeterminate=limit==0;
             bar.Maximum=Math.Max(limit,1);
             caption.Text=progress.Checking?"复查本次涉及的路径":title;
+            caption.ToolTip=caption.Text;
             if(limit==0){
                 counterPill.Visibility=Visibility.Collapsed;
             }else{

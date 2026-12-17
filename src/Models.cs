@@ -37,26 +37,17 @@ public class Entry : INotifyPropertyChanged {
     public long SelectableBytes {get{return !PathSelectable?0:ManualPath?ManualBytes:Parts.Sum(p=>p.Size);}}
     public long MatchedBytes;
     public long ListBytes {get{return IsLocation && !CacheMatch?SelectableBytes:Size;}}
-    internal bool CacheMatch;
-    internal string CategoryLabel {get{
-        if(!CacheMatch)return Type;
-        switch(Type){
-            case "图形和游戏缓存":case "软件和插件下载缓存":return "软件和系统缓存";
-            case "网页内容缓存":case "网页脚本缓存":case "图标和缩略图":return "网页缓存和缩略图";
-            case "账号和登录信息":case "网站数据和离线内容":case "个人文件和存档":return "个人数据";
-            default:return "其他文件";
-        }
-    }}
+    internal bool CacheMatch,TempSource;
     internal void RefreshCacheMatch(){
         Size=Evidence.Sum(f=>f.Size);
-        SearchTerms=CategoryLabel+" "+Note+" "+string.Join(" ",Evidence.Select(f=>f.Name));
+        SearchTerms=Type+" "+Note+" "+string.Join(" ",Evidence.Select(f=>f.Name));
     }
     internal string Purpose;
     public string LocationType {get{return CacheMatch?Name:Purpose??Type;}}
     public int SelectableCount {get{return !PathSelectable?0:ManualPath?ManualCount:Parts.Sum(p=>p.Rule.Files.Count);}}
     public bool ManualPath {get{return IsLocation && CanManual && Parts.Count==0;}}
     public bool PathSelectable {get{return Selectable || ManualPath;}}
-    public bool ShowBulkSelection {get{return IsBranch && Open && Children!=null && Children.Any(x=>x.IsLocation && x.PathSelectable);}}
+    public bool ShowBulkSelection {get{return IsBranch && !CacheMatch && Open && Children!=null && Children.Any(x=>x.IsLocation && x.PathSelectable);}}
     public bool HasManual {get{return ShowBulkSelection && Children.Any(x=>x.ManualPath);}}
     public bool HasOptional {get{return ShowBulkSelection && Children.Any(x=>x.HasOptionalParts) && Children.Any(x=>x.ManualPath||x.Parts.Any(p=>p.Rule.Auto));}}
     public bool HasOptionalParts {get{return IsLocation && Selectable && Parts.Any(p=>!p.Rule.Auto);}}
@@ -87,21 +78,69 @@ public class Entry : INotifyPropertyChanged {
         if(!IsLocation || Evidence==null)return Path;
         return Note+"  ·  "+Evidence.Count.ToString("N0")+" 个文件\n"+Path;
     }}
-    public string PathAdvice {get{return ManualPath?"待确认":Selectable?Advice:"只读";}}
+    public string PathAdvice {get{return ManualPath?"待确认":Selectable?Advice:"不可删除";}}
     public string PathSize {get{return CacheMatch?Display:PathSelectable?Format(SelectableBytes):"—";}}
     public string PathHint {get{
         if(!IsLocation)return Path;
-        if(CacheMatch)return Name+" · "+CategoryLabel+" · "+Display+"\n"+PathTitle;
-        return Path+"\n匹配占用 "+Display+" · 可勾选 "+Format(SelectableBytes)+"\n"+Note;
+        if(CacheMatch)return Name+" · "+Type+" · "+Display+"\n"+PathTitle;
+        return Name+" · "+LocationType+"\n"+Path+"\n匹配占用 "+Display+" · 可勾选 "+Format(SelectableBytes)+"\n"+Note;
+    }}
+    public string NameHint {get{
+        if(IsCacheCategory)switch(Name){
+            case "网页缓存和缩略图":return "网页图片、脚本和缩略图等。清理推荐项会保留登录状态和原图。";
+            case "个人数据":return "包括登录信息、离线内容和存档。删除后会影响对应的账号或个人文件。";
+            case "软件和系统缓存":return "包括图形、游戏和软件下载缓存。展开可看每项清理后的影响。";
+            case "其他文件":return "包含其余缓存和用途未识别的文件。带锁的文件会保留。";
+        }
+        if(IsBranch)return Name+"\n"+ActionHint;
+        return string.IsNullOrEmpty(Path)?Name:Name+"\n"+Path;
+    }}
+    public string CacheSelectionHint {get{
+        if(!IsCacheCategory)return null;
+        int n=Children.Count(e=>e.HasSelection);
+        return "本类已选 "+n.ToString("N0")+" 项  ·  "+Format(Children.Sum(e=>e.CheckedBytes));
+    }}
+    public string SizeHint {get{
+        if(IsLocation||IsCacheCategory||MoreFor!=null)return null;
+        if(NotRead)return "无法读取这里的文件，大小没有计入统计。";
+        if(Size<0)return IsBranch?"展开后查看各项大小。没有可靠数据的项目不计入合计。":
+            Installed?"没有可用的安装大小记录。":"未统计大小。";
+        if(Compact)return Name+"  ·  可勾选 "+Display+"\n色条越长，可勾选的文件占用越大。\n本组已选 "+Format(Children.Sum(e=>e.CheckedBytes))+"，只清理勾选的文件。";
+        if(External)return "软件登记的安装大小，实际占用以磁盘上的文件为准。";
+        return Name+"  ·  "+Display+"\n色条越长，占用越大。"+(IsBranch?"展开可查看每项的大小。":"");
+    }}
+    public string TypeHint {get{
+        if(IsCacheCategory)return Type+"，包含可勾选和已锁定的文件。\n一项可以包含多个文件。";
+        if(Compact)return "扫描匹配到的文件共占 "+RowType+"。\n本组可勾选 "+Display+"，勾选后才会计入右下角的已选大小。";
+        return IsBranch?"本组包含 "+Type+"，点一下查看明细。":RowType;
+    }}
+    public string ActionHint {get{
+        if(IsLocation)return PathHint;
+        if(MoreFor!=null)return "继续显示本组的下一批项目。";
+        if(IsBranch)return Open?"收起本组，保留已有的勾选。":"展开查看本组内容。";
+        if(NotRead)return "没有读取权限，无法查看里面的文件。";
+        if(CanUninstall)return "打开此软件的卸载程序。卸载后可以查看残留文件。";
+        if(IsReview)return "这是残留线索。展开查看原因，软件仍在使用时请保留。";
+        if(FileId>=0 && CanClean)return "可手动勾选。确认后会永久删除这个文件。";
+        if(Folder && (!IsProtected||WindowsItem))return "单击查看详情，双击进入文件夹。\n"+Path;
+        return string.IsNullOrEmpty(Note)?Path:Note;
+    }}
+    public string CheckHint {get{
+        if(!IsLocation)return ActionHint;
+        if(!PathSelectable)return "已锁定，只统计占用，清理时会保留。\n"+Note;
+        return (ManualPath?"勾选后还需确认文件清单。":PathAdvice+"。")+"这一项包含 "+SelectableCount.ToString("N0")+" 个文件（"+PathSize+"）。\n"+Note;
     }}
     public Entry MoreFor;
     public int Limit=20;
     public string BranchKey;
     public List<Entry> Children,SummaryParts;
     public bool Compact {get;set;}
-    public bool ShowSubtitle {get{return !Compact||Open;}}
+    public bool IsCacheCategory {get{return CacheMatch && IsBranch;}}
+    public string SelectableLabel {get;internal set;}
+    public string LockedLabel {get;internal set;}
+    public bool ShowSubtitle {get{return !IsCacheCategory && (!Compact||Open);}}
     public System.Windows.TextWrapping NameWrapping {get{return CacheMatch?System.Windows.TextWrapping.Wrap:System.Windows.TextWrapping.NoWrap;}}
-    public double RowHeight {get{return CacheMatch&&IsBranch?68:ShowSubtitle?56:34;}}
+    public double RowHeight {get{return IsCacheCategory?68:ShowSubtitle?56:34;}}
     public double IconSize {get{return Compact?22:28;}}
     public bool IsBranch {get{return BranchKey!=null;}}
     public int TreeLevel {get;set;}
@@ -157,9 +196,14 @@ public class Entry : INotifyPropertyChanged {
     public bool Selectable {get{return CanClean || (Group && Parts.Count>0 && !IsProtected);}}
     public bool? Selection {
         get {if(ManualPath)return ManualMarked;if(!Group)return Chosen; int n=Parts.Count(x=>x.Chosen);return n==0?false:n==Parts.Count?true:(bool?)null;}
-        set {if(!value.HasValue)return; if(ManualPath)Chosen=value.Value;else if(Group){foreach(var p in Parts)p.Chosen=value.Value;}else Chosen=value.Value;RefreshSelection();}
+        set {if(!value.HasValue||IsProtected)return; if(ManualPath)Chosen=value.Value;else if(Group){foreach(var p in Parts)p.Chosen=value.Value;}else Chosen=value.Value;RefreshSelection();}
     }
-    public void RefreshSelection(){Notify("Selection");Notify("Subtitle");if(IsBranch)RefreshBulkSelection();}
+    public void RefreshSelection(){
+        Notify("Selection");Notify("Subtitle");
+        if(IsCacheCategory)Notify("CacheSelectionHint");
+        if(Compact)Notify("SizeHint");
+        if(IsBranch)RefreshBulkSelection();
+    }
     public string Subtitle {
         get {
             if(IsBranch){
@@ -195,7 +239,7 @@ public class Entry : INotifyPropertyChanged {
 
     public bool Open {
         get { return open; }
-        set { if (open != value) { open = value; Notify("Open");Notify("DetailsOpen");Notify("RowHeight");Notify("ShowSubtitle");if(IsBranch){Notify("Advice");RefreshBulkSelection();} } }
+        set { if (open != value) { open = value; Notify("Open");Notify("DetailsOpen");Notify("RowHeight");Notify("ShowSubtitle");Notify("ActionHint");Notify("NameHint");if(IsBranch){Notify("Advice");RefreshBulkSelection();} } }
     }
 
     public double Bar {
@@ -212,7 +256,7 @@ public class Entry : INotifyPropertyChanged {
         return path!=null && path.Length>=3 && char.IsLetter(path[0]) && path[1]==':' && path[2]=='\\';
     }
     public bool HasSettings { get { return Installed; } }
-    public bool Locked { get { return !IsBranch && !Selectable && !CanManual; } }
+    public bool Locked { get { return !IsBranch&&!Selectable&&!CanManual; } }
     public bool IsFile { get { return FileId>=0||(!Folder && !CanClean && !Installed && !IsProtected); } }
 
     public string Advice {

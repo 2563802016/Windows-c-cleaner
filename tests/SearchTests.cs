@@ -141,6 +141,14 @@ class SearchTests {
         Check(scan.AppLocations.Concat(scan.Optional).Concat(scan.Recommended).All(x=>
             x.CanManual && new HashSet<IndexedFile>(scan.ManualList(x)).SetEquals(x.Evidence)
             && x.Evidence.All(f=>scan.Permits(x,f))),"Individual selection matches displayed files");
+        var analyzed=scan.CacheAnalysis.SelectMany(r=>r.Evidence).ToList();
+        var report=new HashSet<IndexedFile>(analyzed);
+        Check(report.Count==analyzed.Count&&report.SetEquals(scan.Files.Where(f=>f.CacheKind!=null)),"All cache matches displayed exactly once");
+        var locations=new HashSet<Entry>(scan.AppLocations);
+        Check(scan.CacheAnalysis.All(row=>row.PathSelectable==locations.Contains(row)&&
+              row.Evidence.All(f=>row.PathSelectable==(f.Level>0&&!f.SystemArea))),"Shared cache rows and exact permissions");
+        Check(scan.CacheAnalysis.Where(x=>x.PathSelectable).All(row=>row.Evidence.All(f=>f.CacheNote!=null&&row.Note.StartsWith(f.CacheNote))),"Consistent per-file advice");
+        Console.WriteLine("PASS all {0} cache files exactly once, same notes and permissions",report.Count);
         var review=scan.AppLocations.Where(x=>x.ManualPath).ToList();
         var reviewed=review.SelectMany(x=>scan.ManualList(x)).ToList();
         Check(new HashSet<IndexedFile>(reviewed).SetEquals(scan.Files.Where(f=>f.Level==1)),"Manual scope");

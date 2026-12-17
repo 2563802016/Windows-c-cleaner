@@ -12,7 +12,7 @@ public partial class MainWindowController {
     readonly List<Entry> roots=new List<Entry>();
     ObservableCollection<Entry> visible;
     bool useTree {get{return page==0 || page==2 || page==3 || (page==1 && programMode==0);}}
-    bool searching;
+    bool searching,cacheAscending;
     bool cacheAnalysis {get{return page==0 && trashFilter==3;}}
     bool appTree {get{return page==0 && !cacheAnalysis;}}
     string Category(Entry row){
@@ -43,7 +43,15 @@ public partial class MainWindowController {
                 default:return "其他大文件";
             }
         }
-        if(cacheAnalysis)return row.CategoryLabel;
+        if(cacheAnalysis){
+            // Selectable rows share their app entry, locked rows carry the report type directly.
+            switch(row.Purpose??row.Type){
+                case "图形和游戏缓存":case "软件和插件下载缓存":return "软件和系统缓存";
+                case "网页内容缓存":case "网页脚本缓存":case "图标和缩略图":return "网页缓存和缩略图";
+                case "账号和登录信息":case "网站数据和离线内容":case "个人文件和存档":return "个人数据";
+                default:return "其他文件";
+            }
+        }
         return row.OwnerLabel??row.Name;
     }
     int CategoryIcon(string category){
@@ -72,19 +80,25 @@ public partial class MainWindowController {
         string type=items.Count.ToString("N0")+" 项";
         var node=new Entry(label,"",unknown?-1:total,type,"",CategoryIcon(label),false){
             Compact=appTree,MatchedBytes=occupied,BranchKey=id,TreeLevel=depth,Open=(!appTree&&searching)||expanded.Contains(id),Children=new List<Entry>(),
-            Limit=searching?int.MaxValue:20,
+            Limit=cacheAnalysis||searching?int.MaxValue:20,
             AppIcon=!appTree?null:items.Select(e=>e.AppIcon).FirstOrDefault(i=>i!=null)
         };
         if(appTree)items=items.OrderByDescending(e=>e.Type.Contains("旧版"))
             .ThenByDescending(e=>e.WindowsItem).ThenByDescending(e=>e.Size).ToList();
-        var labels=items.OrderByDescending(e=>e.ListBytes).Select(e=>appTree?e.Type:e.Name)
-            .Where(s=>s!=label).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToList();
-        node.Note=labels.Count==0?"点击查看子项":string.Join("、",labels.Take(3))+(labels.Count>3?" 等":"");
         if(cacheAnalysis){
             node.CacheMatch=true;
-            node.Name=items[0].CategoryLabel;
             node.Type=items.Sum(e=>e.Evidence.Count).ToString("N0")+" 个文件";
-            node.Note=items.Count.ToString("N0")+" 项  ·  "+node.Note;
+            int selectable=items.Count(e=>e.PathSelectable);
+            long bytes=items.Where(e=>e.PathSelectable).Sum(e=>e.Size);
+            node.SelectableLabel="可勾选 "+selectable.ToString("N0")+" 项（"+Entry.Format(bytes)+"）";
+            node.LockedLabel="已锁定 "+(items.Count-selectable).ToString("N0")+" 项（"+Entry.Format(occupied-bytes)+"）";
+            node.Note=node.SelectableLabel+"  ·  "+node.LockedLabel;
+            // Each cache category fills its own track. Keep tiny nonzero segments visible.
+            node.Bar=bytes==0?0:bytes==occupied?96:Math.Max(2,Math.Min(94,96.0*bytes/occupied));
+        }else{
+            var labels=items.OrderByDescending(e=>e.ListBytes).Select(e=>appTree?e.Type:e.Name)
+                .Where(s=>s!=label).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToList();
+            node.Note=labels.Count==0?"点击查看子项":string.Join("、",labels.Take(3))+(labels.Count>3?" 等":"");
         }
         if(appTree){
             node.SummaryParts=items.SelectMany(e=>e.Group?e.Parts.AsEnumerable():new[]{e}).Where(e=>e.CanClean).Distinct().ToList();
@@ -119,22 +133,28 @@ public partial class MainWindowController {
         }
         string prefix=page+"/"+(page==0?trashFilter:0)+"/";
         var branches=view.GroupBy(Category,StringComparer.OrdinalIgnoreCase).Select(g=>Branch(g.Key,prefix+g.Key,g.ToList(),0)).ToList();
-        if(searching&&rankRows)roots.AddRange(branches);
+        if(cacheAnalysis)roots.AddRange(branches.OrderBy(n=>cacheAscending?n.Size:-n.Size));
+        else if(searching&&rankRows)roots.AddRange(branches);
         else roots.AddRange(BySize(branches).OrderBy(n=>n.Size<0?1:0));
-        double max=roots.Count==0?1:Math.Max(1,roots.Max(x=>x.Size));
-        foreach(var node in roots)node.Bar=node.Size<=0?0:Math.Max(3,96*node.Size/max);
+        if(!cacheAnalysis && roots.Count>0){
+            double max=Math.Max(1,roots.Max(x=>x.Size));
+            foreach(var node in roots)node.Bar=node.Size<=0?0:Math.Max(3,96*node.Size/max);
+        }
         T("CountText").Text=roots.Count+(appTree?" 组":" 类");
         visible=new ObservableCollection<Entry>(Contents(roots));
         rows.ItemsSource=visible;
         if(visible.Count>0)rows.ScrollIntoView(visible[0]);
         UpdateTreeButton();
     }
+    bool ShouldExpandAll {get{return cacheAnalysis?roots.Any(r=>!r.Open):!roots.Any(r=>r.Open);}}
     void UpdateTreeButton(){
-        B("ToggleTree").Content=roots.Any(r=>r.Open)?"全部收起":"全部展开";
+        bool open=ShouldExpandAll;
+        B("ToggleTree").Content=open?"全部展开":"全部收起";
+        B("ToggleTree").ToolTip=open?"展开当前列表的所有分组，一次显示全部项目。":"收起所有分组，保留已有的勾选。";
     }
     void SetExpanded(Entry item,bool open){
         item.Open=open;
-        if(!open && !searching)item.Limit=20;
+        if(!open && !searching && !cacheAnalysis)item.Limit=20;
         if(searching)return;
         if(open)expanded.Add(item.BranchKey);else expanded.Remove(item.BranchKey);
     }
@@ -177,7 +197,7 @@ public partial class MainWindowController {
     }
     void ToggleAll(){
         if(!ready || !useTree)return;
-        bool open=!roots.Any(r=>r.Open);
+        bool open=ShouldExpandAll;
         foreach(var node in roots){
             SetExpanded(node,open);
             if(open){node.Limit=int.MaxValue;node.RefreshBulkSelection();}

@@ -342,6 +342,7 @@ public partial class MainWindowController {
         submitFooter.Children.Add(hintTxt);
 
         var submitBtn = new Button {
+            ToolTip = "发送反馈，提交后会在这台电脑上保存工单号。",
             Content = "提交反馈",
             Style = (Style)Window.Resources["PrimaryBtn"],
             Height = 32,
@@ -515,6 +516,7 @@ public partial class MainWindowController {
             ToolTip = "同步最新工单处理进度"
         };
         var searchBtn = new Button {
+            ToolTip = "输入工单号或提交时的联系方式，查询处理进度。",
             Content = "查询",
             Style = (Style)Window.Resources["PrimaryBtn"],
             Height = 32,
@@ -536,6 +538,7 @@ public partial class MainWindowController {
         // Sub-bar: mode status + clear/back button
         var subBar = new DockPanel { Margin = new Thickness(0, 9, 0, 0), LastChildFill = true };
         var clearLocalBtn = new Button {
+            ToolTip = "只清空这台电脑上保存的工单记录，已提交的反馈会保留。",
             Content = "清空本机记录",
             Style = (Style)Window.Resources["GhostBtn"],
             Padding = new Thickness(6, 2, 6, 2),
@@ -543,6 +546,7 @@ public partial class MainWindowController {
             Visibility = Visibility.Collapsed
         };
         var backLocalBtn = new Button {
+            ToolTip = "回到这台电脑上保存的工单列表。",
             Content = "返回本机记录",
             Style = (Style)Window.Resources["SoftGreenBtn"],
             Padding = new Thickness(9, 2.5, 9, 2.5),

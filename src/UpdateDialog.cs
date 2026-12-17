@@ -395,6 +395,7 @@ public partial class MainWindowController {
         var badgeText = Find<TextBlock>("UpdateBadgeText");
         var label = Find<TextBlock>("UpdateBtnLabel");
         if (badge == null || badgeText == null || label == null) return;
+        badge.ToolTip="当前使用 v"+AppInfo.Version+(info!=null&&info.HasUpdate?"，可更新到 v"+info.LatestVersion:"。");
 
         if (info != null && info.HasUpdate) {
             badge.Visibility = Visibility.Visible;
@@ -476,18 +477,18 @@ public partial class MainWindowController {
         metaGrid.ColumnDefinitions.Add(new ColumnDefinition());
         metaGrid.ColumnDefinitions.Add(new ColumnDefinition());
 
-        var col0 = new StackPanel();
+        var col0 = new StackPanel{ToolTip="这台电脑正在使用的 CleanC 版本。"};
         col0.Children.Add(new TextBlock { Text = "当前版本", FontSize = 11, Foreground = Color("#86868B") });
         col0.Children.Add(new TextBlock { Text = "v" + AppInfo.Version, FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Color("#1D1D1F"), Margin = new Thickness(0, 2, 0, 0) });
         Grid.SetColumn(col0, 0);
 
-        var col1 = new StackPanel();
+        var col1 = new StackPanel{ToolTip="上次检查时可下载的最新版本。"};
         col1.Children.Add(new TextBlock { Text = "线上版本", FontSize = 11, Foreground = Color("#86868B") });
         var latestTxt = new TextBlock { Text = "检查中…", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Color("#059669"), Margin = new Thickness(0, 2, 0, 0) };
         col1.Children.Add(latestTxt);
         Grid.SetColumn(col1, 1);
 
-        var col2 = new StackPanel();
+        var col2 = new StackPanel{ToolTip="升级到新版需要下载的文件大小。"};
         col2.Children.Add(new TextBlock { Text = "更新包大小", FontSize = 11, Foreground = Color("#86868B") });
         var sizeTxt = new TextBlock { Text = "—", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Color("#1D1D1F"), Margin = new Thickness(0, 2, 0, 0) };
         col2.Children.Add(sizeTxt);
@@ -529,6 +530,7 @@ public partial class MainWindowController {
         progressHeader.Children.Add(progressPct);
         progressHeader.Children.Add(progressLabel);
         var progressBar = new ProgressBar {
+            ToolTip="显示更新包下载进度，下载完成后会先校验文件。",
             Minimum = 0,
             Maximum = 100,
             Value = 0,
@@ -563,6 +565,7 @@ public partial class MainWindowController {
         // Footer actions
         var footer = new DockPanel { LastChildFill = false };
         var recheckBtn = new Button {
+            ToolTip = "重新查询有没有新版本。",
             Content = "重新检查",
             Style = (Style)Window.Resources["MiniBtn"],
             Height = 32,
@@ -572,6 +575,7 @@ public partial class MainWindowController {
         footer.Children.Add(recheckBtn);
 
         var updateBtn = new Button {
+            ToolTip = "下载新版 CleanC，完成后会关闭当前程序并更新。",
             Content = "局内下载并更新",
             Style = (Style)Window.Resources["PrimaryBtn"],
             Height = 32,

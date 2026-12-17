@@ -60,19 +60,10 @@ public partial class Scanner {
     }
     internal void IndexLocations(){
         foreach(var source in CacheAudit.Where(e=>!e.IsProtected)){
-            if(source.Parts.Count!=0){
-                foreach(var part in source.Parts){
-                    var messages=part.Rule.Files.Select(c=>c.Source.CacheNote).Distinct().Take(2).ToList();
-                    if(messages.Count==1&&messages[0]!=null)part.Note=messages[0];
-                    else if(part.Rule.Auto&&source.Type.EndsWith("缓存",StringComparison.Ordinal))
-                        part.Note="可以清理。不影响登录、插件和个人文件。";
-                }
-                var all=Location(source,source.Parts);
-                AppLocations.Add(all);
-                var recommended=source.Parts.Where(e=>e.Rule.Auto).ToList();
-                var optional=source.Parts.Where(e=>!e.Rule.Auto).ToList();
-                if(recommended.Count>0)Recommended.Add(optional.Count==0?all:Location(source,recommended));
-                if(optional.Count>0)Optional.Add(recommended.Count==0?all:Location(source,optional));
+            foreach(var part in source.Parts){
+                var row=Location(source,new List<Entry>{part});
+                AppLocations.Add(row);
+                (part.Rule.Auto?Recommended:Optional).Add(row);
             }
             // One directory can contain both standard and review-only files.
             // Never let a regular checkbox include files requiring confirmation.
@@ -83,6 +74,8 @@ public partial class Scanner {
                 Optional.Add(manual);
             }
         }
+        // Reuse the same object for its note, check state, evidence and delete permissions.
+        CacheAnalysis.AddRange(AppLocations.Where(row=>row.Purpose!=null));
     }
     // Update the live view only. Never renumber files or grant new delete permissions.
     internal void ApplyRemoved(IEnumerable<IndexedFile> removed){
@@ -137,7 +130,7 @@ public partial class Scanner {
         }
         foreach(var list in new[]{CacheAudit,AppLocations,Recommended,Optional})
             list.RemoveAll(e=>e.Evidence.Count==0);
-        foreach(var row in CacheAnalysis.Where(e=>changed.Contains(e.Path))){
+        foreach(var row in CacheAnalysis.Where(e=>e.IsProtected&&changed.Contains(e.Path))){
             if(row.Evidence.RemoveAll(f=>f.Removed)==0)continue;
             row.RefreshCacheMatch();
         }

@@ -29,16 +29,28 @@ public partial class Scanner : IDisposable {
     public readonly List<Entry> CacheAudit=new List<Entry>();
     public readonly List<Entry> CacheAnalysis=new List<Entry>();
 
-    // Report rows reference the snapshot but never become cleanup sources.
+    // Read every analysis match. IndexLocations later links the exact selectable files.
     void ReadCacheAnalysis(BinaryReader reader,string[] paths){
         string path=paths[reader.ReadInt32()],owner=ReadText(reader),category=ReadText(reader),reason=ReadText(reader);
         int n=reader.ReadInt32();
         if(n==0)return;
         var files=new List<IndexedFile>(n);
         for(int i=0;i<n;i++)files.Add(Files[reader.ReadInt32()]);
+        if(path.EndsWith(@"\Microsoft\Windows\DeliveryOptimization\Cache",StringComparison.OrdinalIgnoreCase)){
+            owner="交付优化";
+            category="Windows 下载缓存";
+            reason="Windows 更新和应用下载的缓存，由系统管理。";
+        }
         foreach(var file in files){
             file.CacheKind=category;
             file.CacheNote=reason;
+        }
+        // A report match never grants permission. Only files with no cleanup rule stay locked.
+        files.RemoveAll(f=>f.Level>0&&!f.SystemArea);
+        if(files.Count==0)return;
+        if(reason.StartsWith("可以清理。",StringComparison.Ordinal)){
+            reason=category+"。此处受保护，CleanC 无法删除。";
+            foreach(var file in files)file.CacheNote=reason;
         }
         var row=new Entry(owner,path,0,category,reason,8,false){
             IsLocation=true,IsProtected=true,CacheMatch=true,OwnerLabel=owner,Evidence=files
@@ -125,17 +137,23 @@ public partial class Scanner : IDisposable {
         for(int i=0;i<n;i++)files.Add(Files[reader.ReadInt32()]);
         string note=locked?"受保护，不能清理。":CleanupNote(kind,temp);
         var row=new Entry(owner,path,files.Sum(f=>f.Size),kind,note,locked?8:6){
-            OwnerLabel=owner,AuditOnly=!locked,IsProtected=locked,Evidence=files};
+            OwnerLabel=owner,AuditOnly=!locked,IsProtected=locked,Evidence=files,TempSource=temp};
         string keyword=kind=="诊断日志"?"日志":kind=="应用缓存"?"缓存":kind;
         row.SearchTerms=row.Keywords=owner+keyword+" "+aliases+" "+(owner=="微信"?"WeChat Weixin xwechat WeChat"+keyword+" Weixin"+keyword:"");
         if(kind=="诊断日志"||n<128)row.SearchTerms+=" "+string.Join(" ",files.Select(f=>f.Name));
         CacheAudit.Add(row);sources.Add(row);
-        if(locked)return;
-        foreach(var batch in files.Where(f=>f.Level>=2).GroupBy(f=>f.Level)){
-            var r=new Rule{Owner=owner,Name=owner+" · "+kind,Root=path,Kind=kind,Why=note,Auto=batch.Key==3,Style=1,
-                Days=batch.Key==3?7:0,TempTree=temp};
+    }
+    // Wait for both the permission list and the analysis labels. Never select files
+    // from another purpose or permission level merely because the path matches.
+    void BuildParts(Entry row){
+        var eligible=row.Evidence.Where(f=>f.Level>=2&&!f.SystemArea);
+        foreach(var batch in eligible.GroupBy(f=>new {f.Level,f.CacheKind,f.CacheNote})){
+            bool auto=batch.Key.Level==3;
+            var note=batch.Key.CacheNote??row.Note;
+            var r=new Rule{Owner=row.Name,Name=row.Name+" · "+(batch.Key.CacheKind??row.Type),Root=row.Path,Kind=row.Type,
+                Why=note,Auto=auto,Style=1,Days=auto?7:0,TempTree=row.TempSource};
             foreach(var file in batch){
-                file.CacheSelectable=kind.EndsWith("缓存",StringComparison.Ordinal);
+                file.CacheSelectable=row.Type.EndsWith("缓存",StringComparison.Ordinal);
                 r.Files.Add(new Candidate{Source=file,Path=file.Full,Bytes=file.Size,Stamp=file.Stamp-DateTime.FromFileTimeUtc(0).Ticks});
             }
             var part=r.Row();row.Parts.Add(part);Pages[0].Add(part);
@@ -268,6 +286,7 @@ public partial class Scanner : IDisposable {
         Current="正在只读分析 C 盘空间";
         LoadSnapshot(token);
         Review.Sort((a,b)=>b.Size.CompareTo(a.Size));
+        foreach(var source in CacheAudit.Where(e=>!e.IsProtected))BuildParts(source);
         foreach(var batch in CacheAudit.GroupBy(x=>x.Name+"|"+x.Type+"|"+x.IsProtected,CI)){
             var dirs=batch.OrderByDescending(x=>x.Size).ToList();
             var main=dirs[0];

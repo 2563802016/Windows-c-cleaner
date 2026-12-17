@@ -29,8 +29,8 @@ public partial class MainWindowController {
 
         var tools=new DockPanel{Margin=new Thickness(0,12,0,12)};
         header.Children.Add(tools);
-        var clear=new Button{Content="清空选择",Style=(Style)Window.Resources["MiniBtn"],Height=28,Padding=new Thickness(12,0,12,0),Margin=new Thickness(8,0,0,0)};
-        var all=new Button{Content="全选当前结果",Style=(Style)Window.Resources["SoftGreenBtn"],Height=28,Padding=new Thickness(12,0,12,0),Margin=new Thickness(10,0,0,0)};
+        var clear=new Button{Content="清空选择",ToolTip="取消本窗口里的全部勾选，文件会保留。",Style=(Style)Window.Resources["MiniBtn"],Height=28,Padding=new Thickness(12,0,12,0),Margin=new Thickness(8,0,0,0)};
+        var all=new Button{Content="全选当前结果",ToolTip="勾选当前筛选到的所有文件，包括下方还没滚动到的文件。",Style=(Style)Window.Resources["SoftGreenBtn"],Height=28,Padding=new Thickness(12,0,12,0),Margin=new Thickness(10,0,0,0)};
         DockPanel.SetDock(clear,Dock.Right);tools.Children.Add(clear);
         DockPanel.SetDock(all,Dock.Right);tools.Children.Add(all);
 
@@ -38,11 +38,11 @@ public partial class MainWindowController {
         var searchDock=new DockPanel();
         var sIcon=new WpfPath{Width=12,Height=12,Stretch=Stretch.Uniform,Data=Icons.Search,Stroke=Color("#8E8E93"),StrokeThickness=1.8,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center};
         DockPanel.SetDock(sIcon,Dock.Left);
-        var clearQuery=new Button{Content="×",Padding=new Thickness(4,0,4,0),FontSize=13,Background=Brushes.Transparent,BorderThickness=new Thickness(0),Foreground=Color("#8E8E93"),Visibility=Visibility.Collapsed,FocusVisualStyle=null};
+        var clearQuery=new Button{Content="×",ToolTip="清空搜索和当前勾选。",Padding=new Thickness(4,0,4,0),FontSize=13,Background=Brushes.Transparent,BorderThickness=new Thickness(0),Foreground=Color("#8E8E93"),Visibility=Visibility.Collapsed,FocusVisualStyle=null};
         DockPanel.SetDock(clearQuery,Dock.Right);
         var inputGrid=new Grid();
         var placeholder=new TextBlock{Text="筛选文件路径或文件名",Foreground=Color("#8E8E93"),FontSize=12,VerticalAlignment=VerticalAlignment.Center};
-        var query=new TextBox{BorderThickness=new Thickness(0),Background=Brushes.Transparent,Padding=new Thickness(0),Foreground=Color("#1D1D1F"),FontSize=12,VerticalContentAlignment=VerticalAlignment.Center,FocusVisualStyle=null};
+        var query=new TextBox{ToolTip="按文件名或路径查找。更改搜索词会清空已勾选的文件。",BorderThickness=new Thickness(0),Background=Brushes.Transparent,Padding=new Thickness(0),Foreground=Color("#1D1D1F"),FontSize=12,VerticalContentAlignment=VerticalAlignment.Center,FocusVisualStyle=null};
         inputGrid.Children.Add(placeholder);
         inputGrid.Children.Add(query);
         searchDock.Children.Add(sIcon);
@@ -53,11 +53,11 @@ public partial class MainWindowController {
 
         var footer=new DockPanel{Margin=new Thickness(0,14,0,0)};
         DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
-        var next=new Button{Content="清理所选",IsEnabled=false,Style=(Style)Window.Resources["DangerBtn"],Height=32,Padding=new Thickness(18,0,18,0),Margin=new Thickness(10,0,0,0)};
+        var next=new Button{Content="清理所选",ToolTip="查看将要删除的文件，确认后永久删除。",IsEnabled=false,Style=(Style)Window.Resources["DangerBtn"],Height=32,Padding=new Thickness(18,0,18,0),Margin=new Thickness(10,0,0,0)};
         DockPanel.SetDock(next,Dock.Right);footer.Children.Add(next);
         var cancel=new Button{Content="取消",IsCancel=true,Height=32,Padding=new Thickness(18,0,18,0)};
         DockPanel.SetDock(cancel,Dock.Right);footer.Children.Add(cancel);
-        var summary=new TextBlock{VerticalAlignment=VerticalAlignment.Center,Foreground=Color("#6E6E73"),FontSize=12.5};
+        var summary=new TextBlock{ToolTip="左边是筛选结果总数，右边是已勾选的个数和合计大小。",VerticalAlignment=VerticalAlignment.Center,Foreground=Color("#6E6E73"),FontSize=12.5};
         footer.Children.Add(summary);
 
         var listBoxWrap=new Border{Background=Color("#FFFFFF"),BorderBrush=Color("#E5E5EA"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Padding=new Thickness(3)};

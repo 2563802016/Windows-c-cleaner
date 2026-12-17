@@ -56,7 +56,8 @@ public partial class MainWindowController {
         string tooltip=more?string.Join("\n",data.Skip(first).Take(Math.Min(end-first,6)).Select(x=>x.Name+"   "+x.Display)):item.Path;
         var tile=new Border{Child=body,ClipToBounds=true,Width=Math.Max(1,box.Width-2),Height=Math.Max(1,box.Height-2),
             CornerRadius=new CornerRadius(inset?5:8),Background=Color((inset?InsetPalette:MapPalette)[n]),
-            ToolTip=tooltip+"\n"+detail+(more?"":"\n"+(item.DirectoryDetail??item.Type)),Cursor=Cursors.Hand};
+            ToolTip=tooltip+"\n"+detail+"（占当前层的比例）\n"+
+                (more?"这些小项目合并显示，点击在列表中定位。":(item.DirectoryDetail??item.Type)+"\n"+(item.Folder?"点击进入这个文件夹。":"点击在列表中查看文件详情。")),Cursor=Cursors.Hand};
         tile.MouseEnter+=(s,e)=>tile.Opacity=0.83;
         tile.MouseLeave+=(s,e)=>tile.Opacity=1;
         tile.MouseLeftButtonUp+=(s,e)=>{
