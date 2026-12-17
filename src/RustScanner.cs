@@ -27,6 +27,21 @@ public partial class Scanner : IDisposable {
     }
     readonly List<Entry> applications=new List<Entry>(),sources=new List<Entry>();
     public readonly List<Entry> CacheAudit=new List<Entry>();
+    public readonly List<Entry> CacheAnalysis=new List<Entry>();
+
+    // Report rows reference the snapshot but never become cleanup sources.
+    void ReadCacheAnalysis(BinaryReader reader,string[] paths){
+        string path=paths[reader.ReadInt32()],owner=ReadText(reader),category=ReadText(reader),reason=ReadText(reader);
+        int n=reader.ReadInt32();
+        if(n==0)return;
+        var files=new List<IndexedFile>(n);
+        for(int i=0;i<n;i++)files.Add(Files[reader.ReadInt32()]);
+        var row=new Entry(owner,path,0,category,reason,8,false){
+            IsLocation=true,IsProtected=true,CacheMatch=true,OwnerLabel=owner,Evidence=files
+        };
+        row.RefreshCacheMatch();
+        CacheAnalysis.Add(row);
+    }
     void ReadApp(BinaryReader reader){
         string name=ReadText(reader),path=ReadText(reader),type=ReadText(reader),icon=ReadText(reader);
         long size=reader.ReadInt64();
@@ -192,6 +207,7 @@ public partial class Scanner : IDisposable {
                                 break;
                             }
                             case 13:Files[r.ReadInt32()].Busy=true;break;
+                            case 14:ReadCacheAnalysis(r,paths);break;
                             case 12:Files[r.ReadInt32()].Denied=true;break;
                             case 11:{
                                 string path=paths[r.ReadInt32()],product=ReadText(r);
@@ -306,7 +322,7 @@ public static partial class Cleaner {
     }
     public static void ExportCsv(string filePath,IEnumerable<Entry> items){
         WriteReport(filePath,false,items.Select(item=>string.Join("\0",new[]{
-            item.Name,item.Type,item.IsLocation?item.PathAdvice:item.Advice,item.IsLocation?Entry.Format(item.SelectableBytes):item.Display,item.ListBytes.ToString(),
+            item.Name,item.CategoryLabel,item.IsLocation?item.PathAdvice:item.Advice,item.IsLocation?item.PathSize:item.Display,item.ListBytes.ToString(),
             item.PathSelectable?(item.Selection==null?"部分勾选":item.Selection==true?"已勾选":"未勾选"):"受保护/只读",item.Path,item.IsLocation?"匹配占用 "+item.Display+" · "+item.Note:item.Note
         }.Select(s=>(s??"").Replace('\0',' ')))+"\0"));
     }

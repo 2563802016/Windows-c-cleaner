@@ -37,6 +37,8 @@ macro_rules! re {
         &*R
     }};
 }
+pub(crate) mod cache;
+
 pub fn now() -> u64 {
     116444736000000000
         + SystemTime::now()
@@ -1233,6 +1235,41 @@ mod tests {
         }
         idx
     }
+    #[test]
+    fn cache_report_splits_files_and_respects_privacy() {
+        let mut idx = fixture(&[
+            (r"Example\GPUCache", &["index", "data_0", "Cookies", "family.jpg", "opaque.bin"]),
+            (r"Example\Cache\Cache_Data", &["0123456789abcdef_0", "Login Data-journal"]),
+            (r"Example\Local Storage\leveldb", &["000123.ldb"]),
+            (r"Example\Attachments\GPUCache", &["data_0"]),
+            (r"Example\Network", &["Cookies-wal", "unrelated.bin"]),
+            (r"Temp\Cache", &["session.sqlite", "draft.pdf"]),
+            (r"Microsoft\Windows\Explorer", &["thumbcache_256.db", "iconcache_256.db"]),
+        ]);
+        (idx.groups, idx.allowed) = classify(&idx);
+        crate::review::prepare(&mut idx);
+        let permissions = idx.allowed.clone();
+        let mut categories = vec![""; idx.files.len()];
+        for row in cache::analyze(&mut idx) {
+            assert!(!row.reason.is_empty());
+            for i in row.files {
+                assert_eq!(categories[i], "");
+                categories[i] = row.category;
+                assert!(idx.allowed[i] <= permissions[i]);
+                if row.category == "疑似个人信息" {
+                    assert!(idx.allowed[i] <= MANUAL);
+                }
+            }
+        }
+        let personal = "疑似个人信息";
+        let mixed = "可重建但可能含隐私";
+        let rebuild = "通常可重建";
+        assert_eq!(categories, [
+            rebuild, rebuild, personal, personal, "用途不明", mixed, personal, personal,
+            personal, personal, "", personal, personal, mixed, rebuild
+        ]);
+    }
+
     #[test]
     fn logs_of_unregistered_apps_and_private_data() {
         let idx = fixture(&[

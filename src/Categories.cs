@@ -13,7 +13,8 @@ public partial class MainWindowController {
     ObservableCollection<Entry> visible;
     bool useTree {get{return page==0 || page==2 || page==3 || (page==1 && programMode==0);}}
     bool searching;
-    bool appTree {get{return page==0;}}
+    bool cacheAnalysis {get{return page==0 && trashFilter==3;}}
+    bool appTree {get{return page==0 && !cacheAnalysis;}}
     string Category(Entry row){
         string t=row.Type??"";
         if(page==1){
@@ -42,11 +43,15 @@ public partial class MainWindowController {
                 default:return "其他大文件";
             }
         }
+        if(cacheAnalysis)return t;
         return row.OwnerLabel??row.Name;
     }
     int CategoryIcon(string category){
         switch(category){
-            case "应用缓存":return 1;
+            case "通常可重建":case "应用缓存":return 1;
+            case "疑似个人信息":return 8;
+            case "可重建但可能含隐私":return 3;
+            case "用途不明":return 7;
             case "日志与崩溃记录":return 3;
             case "更新与旧版本":return 4;
             case "临时文件与未完成下载":return 0;
@@ -59,7 +64,7 @@ public partial class MainWindowController {
         return (ascending?items.OrderBy(e=>e.Size):items.OrderByDescending(e=>e.Size)).ToList();
     }
     Entry Branch(string label,string id,List<Entry> items,int depth){
-        bool protectedSummary=items.All(e=>e.IsProtected);
+        bool protectedSummary=!cacheAnalysis && items.All(e=>e.IsProtected);
         long occupied=items.Where(e=>e.Size>0).Sum(e=>e.Size);
         long total=appTree?items.Sum(e=>e.SelectableBytes):occupied;
         // Protected overview paths may contain other entries, so their sizes are never added.
@@ -75,7 +80,13 @@ public partial class MainWindowController {
         var labels=items.OrderByDescending(e=>e.ListBytes).Select(e=>appTree?e.Type:e.Name)
             .Where(s=>s!=label).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToList();
         node.Note=labels.Count==0?"点击查看子项":string.Join("、",labels.Take(3))+(labels.Count>3?" 等":"");
-        if(page==0){
+        if(cacheAnalysis){
+            node.CacheMatch=true;
+            node.Name=items[0].CategoryLabel;
+            node.Type=items.Sum(e=>e.Evidence.Count).ToString("N0")+" 个文件";
+            node.Note=items.Count.ToString("N0")+" 项  ·  "+node.Note;
+        }
+        if(appTree){
             node.SummaryParts=items.SelectMany(e=>e.Group?e.Parts.AsEnumerable():new[]{e}).Where(e=>e.CanClean).Distinct().ToList();
         }
         foreach(var item in items)item.TreeLevel=depth+1;

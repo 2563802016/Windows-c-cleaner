@@ -5,7 +5,6 @@ use std::{
         fs::{MetadataExt, OpenOptionsExt},
         io::AsRawHandle,
     },
-    path::Path,
 };
 use windows_sys::Win32::Storage::FileSystem::*;
 
@@ -80,14 +79,24 @@ pub fn remove(idx: &Index, i: usize, level: u8) -> i32 {
     if !valid_path(&path) || f.flags & BLOCK != 0 {
         return 1;
     }
-    let wide: Vec<_> = path.encode_utf16().chain([0]).collect();
+    let mut wide: Vec<_> = path.encode_utf16().chain([0]).collect();
     if unsafe { SfcIsFileProtected(std::ptr::null_mut(), wide.as_ptr()) } != 0 {
         return 2;
     }
-    for p in Path::new(&path).ancestors().skip(1) {
-        if fs::symlink_metadata(p).map_or(true, |m| {
-            m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        }) {
+    // Recheck every ancestor, including C:\, without opening a metadata
+    // handle for each one. Never cache a previous file's directory checks.
+    for end in 3..wide.len() - 1 {
+        if end != 3 && wide[end] != b'\\' as u16 {
+            continue;
+        }
+        let saved = wide[end];
+        wide[end] = 0;
+        let flags = unsafe { GetFileAttributesW(wide.as_ptr()) };
+        wide[end] = saved;
+        if flags == INVALID_FILE_ATTRIBUTES
+            || flags & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)
+                != FILE_ATTRIBUTE_DIRECTORY
+        {
             return 3;
         }
     }
@@ -162,6 +171,52 @@ pub fn remove(idx: &Index, i: usize, level: u8) -> i32 {
 mod tests {
     use super::*;
     use crate::{index::*, rules::OPTIONAL};
+
+    #[test]
+    fn reject_changed_ancestor() {
+        let path = std::env::temp_dir().join(format!(
+            "CleanC-ancestor-{}-{}",
+            std::process::id(),
+            crate::rules::now()
+        ));
+        fs::create_dir(&path).unwrap();
+        let root = fs::canonicalize(path).unwrap();
+        let before = root.join("original");
+        let after = root.join("moved");
+        let dir = before.join("子目录");
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sample.tmp");
+        fs::write(&file, b"keep").unwrap();
+        let mut idx = Index::default();
+        idx.dirs.push(Dir::new(
+            dir.to_str().unwrap().trim_start_matches(r"\\?\").into(),
+            0,
+            false,
+        ));
+        idx.files.push(File::read(
+            "sample.tmp".into(),
+            0,
+            &fs::metadata(&file).unwrap(),
+        ));
+        idx.allowed.push(OPTIONAL);
+        fs::rename(&before, &after).unwrap();
+        assert_eq!(remove(&idx, 0, OPTIONAL), 3);
+        match std::os::windows::fs::symlink_dir(&after, &before) {
+            Ok(()) => {
+                assert_eq!(remove(&idx, 0, OPTIONAL), 3);
+                assert_eq!(fs::read(&file).unwrap(), b"keep");
+                fs::remove_dir(&before).unwrap();
+            }
+            Err(e) if e.raw_os_error() == Some(1314) => {} // No symlink privilege.
+            Err(e) => panic!("{e}"),
+        }
+        fs::rename(after, &before).unwrap();
+        assert_eq!(remove(&idx, 0, OPTIONAL), 0);
+        fs::remove_dir(dir).unwrap();
+        fs::remove_dir(before).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+
     #[test]
     fn only_snapshot_files() {
         let folder = std::env::temp_dir().join(format!(

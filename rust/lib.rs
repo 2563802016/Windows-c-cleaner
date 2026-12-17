@@ -140,6 +140,18 @@ fn publish(idx: &Index, emit: Emit) -> Option<()> {
         }
         b.maybe()?;
     }
+    for row in &idx.cache_report {
+        b.number(14);
+        b.number(row.dir);
+        b.text(&row.owner);
+        b.text(row.category);
+        b.text(row.reason);
+        b.number(row.files.len());
+        for &id in &row.files {
+            b.number(id);
+        }
+        b.maybe()?;
+    }
     for a in &idx.apps {
         b.number(6);
         b.text(&a.name);
@@ -219,6 +231,7 @@ unsafe extern "system" fn cc_scan(tick: Tick, emit: Emit) -> *mut Index {
             return None;
         }
         publish(&idx, emit)?;
+        idx.cache_report = Vec::new();
         for g in &mut idx.groups {
             g.files = vec![];
         }

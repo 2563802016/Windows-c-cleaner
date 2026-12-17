@@ -43,6 +43,7 @@ class QA {
   try{
   Make(folder,alias+".exe",70);
   Make(folder,@"payload\a\b\Cache\entry.bin",11);
+  Make(folder,@"payload\a\b\Cache\Cookies",27);
   Make(folder,@"payload\c\opaque\index",13);
   Make(folder,@"payload\c\opaque\data_0",17);
   Make(folder,@"payload\c\opaque\personal.db",73);
@@ -88,7 +89,37 @@ class QA {
    Action<string> save=key=>{w.UpdateLayout();if(args.Length>0)SaveScreen(w,args[0]+"."+key+".png");};
    Check(scan.AppLocations.Where(x=>x.Evidence.Any(f=>f.Full==locked)).All(x=>x.ManualPath&&!x.ManualMarked),"busy sample not preselected");
    Check(scan.Files.Any(x=>x.Full==locked),"locked file still indexed");
-   Check(chips.Children.Cast<Button>().Select(x=>x.Content as string).SequenceEqual(new[]{"全部","推荐","可选"}),"only cleanup filters");
+   Check(chips.Children.Cast<Button>().Select(x=>x.Content as string).SequenceEqual(new[]{"全部","推荐","可选","缓存分析"}),"cleanup and analysis filters");
+   filter(3);
+   var analysis=list.Items.Cast<Entry>().ToList();
+   Check(analysis.All(b=>b.Name.Contains("（")&&b.Name.EndsWith("）")),"each cache category has an inline explanation");
+   foreach(var branch in analysis)Console.WriteLine("Analysis {0} {1} {2}",branch.Name,branch.Type,branch.Display);
+   Check(analysis.Count>0 && analysis.All(b=>b.IsBranch&&b.Size==b.Children.Sum(c=>c.Size)&&!b.ShowBulkSelection),"analysis totals include read-only matches");
+   Check(analysis.All(b=>b.RowType==b.Children.Sum(c=>c.Evidence.Count).ToString("N0")+" 个文件") &&
+       ((TextBlock)w.FindName("Selection")).Text.Contains(Entry.Format(analysis.Sum(b=>b.Size))),"analysis file counts and total bytes");
+   Check(scan.CacheAnalysis.All(c=>!c.PathSelectable&&c.Locked&&c.Size==c.ListBytes&&c.PathSize==c.Display)&&!((Button)w.FindName("Clean")).IsVisible,"analysis read only");
+   var analyzed=scan.CacheAnalysis.SelectMany(c=>c.Evidence).ToList();
+   Check(analyzed.Count==analyzed.Distinct().Count(),"cache matches counted once");
+   var sampleCache=scan.CacheAnalysis.Where(x=>x.Path==Path.Combine(folder,@"payload\a\b\Cache")).ToList();
+   Check(sampleCache.Any(x=>x.Type=="疑似个人信息"&&x.Size==27)&&sampleCache.Any(x=>x.Type=="用途不明"&&x.Size==11),"mixed directory split by file");
+   string exportPath=Path.Combine(folder,"analysis.csv");
+   Cleaner.ExportCsv(exportPath,sampleCache);
+   string csv=File.ReadAllText(exportPath);
+   Check(sampleCache.All(x=>csv.Contains(x.Type+"（")&&csv.Contains(",只读,"+x.Display+","+x.Size+",")),"analysis export includes explanation and actual sizes");
+   save("analysis");
+   double originalWidth=w.Width;
+   w.Width=w.MinWidth;
+   save("analysis-narrow");
+   var searchWrap=(FrameworkElement)w.FindName("SearchBoxWrap");
+   Check(chips.TranslatePoint(new Point(chips.ActualWidth,0),searchWrap).X<=0,"cache analysis tab fits before search at minimum width");
+   w.Width=originalWidth;
+   box.Text=Path.Combine(folder,@"payload\a\b\Cache");
+   w.UpdateLayout();
+   Check(list.Items.Cast<Entry>().Count(x=>x.IsLocation)==2,"analysis search shows matching rows");
+   save("analysis-search");
+   box.Clear();
+   filter(0);
+   top=list.Items.Cast<Entry>().ToList();
    Check(top.All(b=>b.Children.Count>0&&b.Children.All(c=>c.PathSelectable&&c.Size==c.SelectableBytes&&c.Evidence.Count==c.SelectableCount)),"only actionable locations in cleanup");
    Check(scan.AppLocations.SelectMany(c=>c.Evidence??new System.Collections.Generic.List<IndexedFile>()).Any(f=>f.Full==Path.Combine(folder,@"payload\a\b\Cache\entry.bin")),"unregistered application's nested cache in list");
    var visibleFiles=scan.AppLocations.SelectMany(x=>x.Evidence).ToList();
@@ -194,7 +225,12 @@ class QA {
        }
        var children=list.Items.Cast<Entry>().SelectMany(x=>x.Children).ToList();
        Console.WriteLine(target+" "+string.Join(", ",children.Take(5).Select(x=>x.Type+" "+x.Display)));
-       if(target.Contains("SoftwareDistribution")&&scan.Dirs.ContainsKey(target+@"\Download"))Check(children.Any(x=>x.ManualPath&&!x.ManualMarked),"update payload requires review");
+       if(target.Contains("SoftwareDistribution")&&scan.Dirs.ContainsKey(target+@"\Download")){
+          var downloads=scan.Files.Where(f=>Scanner.Under(f.Parent,target+@"\Download")).ToList();
+          if(downloads.Any(f=>!f.SystemArea&&f.Full.Length<=255))
+              Check(children.Any(x=>x.Type=="更新下载包"&&x.ManualPath&&!x.ManualMarked),"update payload requires review");
+          else Check(!children.Any(x=>x.Type=="更新下载包"),"protected or overlength update files stay hidden");
+       }
        if(target=="安装包"&&scan.Dirs.ContainsKey(@"C:\ProgramData\Package Cache"))Check(children.Any(x=>x.Type=="安装包缓存"&&x.ManualPath&&!x.ManualMarked),"installation packages listed for review");
        save(target=="安装包"?"packages":"update");
    }
@@ -277,6 +313,7 @@ class QA {
    Check(running.IsVisible&&progressLabel.Text=="重新扫描"&&progressButton.IsEnabled,"hidden progress becomes report and toolbar resets");
    Check(scan==p.GetType().GetField("scan",flags).GetValue(p)&&scan.Count==beforeCount-1&&scan.Dirs[folder]==beforeBytes-11,"same snapshot and incremental totals");
    Check(!File.Exists(deleteSample)&&File.Exists(locked)&&File.Exists(Path.Combine(folder,alias+".exe")),"deleted only requested unlocked file");
+   Check(!scan.CacheAnalysis.Any(x=>x.Evidence.Any(f=>f.Full==deleteSample)),"cache analysis updated after removal");
    Check(box.Text==folder+@"\"&&list.Items.Cast<Entry>().All(e=>e.Path!=deleteSample)&&list.Items.Cast<Entry>().Any(e=>e.Path==locked),"search preserved and results updated");
    Check(!scan.MapChildren(Path.GetDirectoryName(deleteSample)).Any(e=>e.Path==deleteSample)&&!scan.AppLocations.Concat(scan.Optional).Concat(scan.Recommended).Any(e=>e.Evidence.Any(f=>f.Full==deleteSample)),"map and all cleanup filters updated");
    var report=w.OwnedWindows.Cast<Window>().Single();

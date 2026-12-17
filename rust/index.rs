@@ -72,6 +72,7 @@ pub struct Index {
     pub method: String,
     pub skipped: Vec<(String, String)>,
     pub groups: Vec<rules::Group>,
+    pub cache_report: Vec<rules::cache::Match>,
     pub apps: Vec<inventory::App>,
     pub data: Vec<usize>,
     pub personal: Vec<usize>,
@@ -399,6 +400,7 @@ impl Index {
         s.apps = inventory::read(&s);
         (s.groups, s.allowed) = rules::classify(&s);
         crate::review::prepare(&mut s);
+        s.cache_report = rules::cache::analyze(&mut s);
         if !tick(s.files.len()) {
             return None;
         }

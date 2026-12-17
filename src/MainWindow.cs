@@ -32,10 +32,10 @@ public partial class MainWindowController {
     Button[] navButtons = new Button[8];
     TextBlock[] navCounts = new TextBlock[8];
     WpfPath[] navIcons = new WpfPath[8];
-    Button[] chipButtons = new Button[3];
+    Button[] chipButtons = new Button[FilterLabels.Length];
 
     static readonly string[] Titles = { "垃圾清理", "已装软件", "应用数据", "大文件", "个人目录", "目录浏览", "空间地图", "C 盘文件" };
-    static readonly string[] FilterLabels = { "全部", "推荐", "可选" };
+    static readonly string[] FilterLabels = { "全部", "推荐", "可选", "缓存分析" };
     static readonly string[] Hints = {
         "推荐项和用户 Temp 默认选中，清理前请核对。",
         "点击「卸载」启动原厂向导，结束后只复查关联位置。其他盘大小采用登记值。",
@@ -79,9 +79,11 @@ public partial class MainWindowController {
         BuildNavRail();
         BuildFilterChips();
         Window.SizeChanged+=(s,e)=>{
-            bool narrow=e.NewSize.Width<1060;
-            Find<Border>("SearchBoxWrap").Width=narrow?125:188;
-            foreach(var chip in chipButtons)chip.Padding=new Thickness(narrow?6:11,4,narrow?6:11,4);
+            bool small=e.NewSize.Width<1000, narrow=e.NewSize.Width<1100;
+            Find<Border>("SearchBoxWrap").Width=small?104:narrow?125:188;
+            T("CountText").Margin=small?new Thickness(4,1,6,0):new Thickness(8,1,14,0);
+            double pad=small?4:narrow?6:11;
+            foreach(var chip in chipButtons)chip.Padding=new Thickness(pad,4,pad,4);
         };
         WireEvents();
         WireFeatures();
@@ -98,7 +100,7 @@ public partial class MainWindowController {
         WindowChrome.SetWindowChrome(Window, chrome);
 
         // Allow clicking interactive controls inside the top 52px caption zone
-        foreach (string name in new[] { "TrafficLights", "SearchBoxWrap", "ExportBtn", "Refresh", "Up", "SegWrap", "AppToolsWrap" }) {
+        foreach (string name in new[] { "WindowButtons", "SearchBoxWrap", "ExportBtn", "Refresh", "Up", "SegWrap", "AppToolsWrap" }) {
             var el = Find<UIElement>(name);
             if (el != null) WindowChrome.SetIsHitTestVisibleInChrome(el, true);
         }
@@ -110,9 +112,9 @@ public partial class MainWindowController {
         };
 
         Window.StateChanged += (s, e) => {
-            Find<Grid>("RootGrid").Margin = Window.WindowState == WindowState.Maximized
-                ? new Thickness(7)
-                : new Thickness(0);
+            bool maximized = Window.WindowState == WindowState.Maximized;
+            Find<Grid>("RootGrid").Margin = maximized ? new Thickness(7) : new Thickness(0);
+            B("BtnMax").Tag = maximized ? "max" : null;
         };
     }
 
@@ -513,7 +515,7 @@ public partial class MainWindowController {
     void Render() {
         if (!ready) return;
         string q = search.Text.Trim();
-        T("TypeHead").Text=page==0?"匹配占用":"类型";
+        T("TypeHead").Text=cacheAnalysis?"文件数":page==0?"匹配占用":"类型";
         if(page>=6) { RenderMap(q); return; }
         var src = page >= 5 ? children : scan.Pages[page];
         if(page==1) src=ProgramView();
@@ -523,6 +525,7 @@ public partial class MainWindowController {
             if (trashFilter == 0) filtered = scan.AppLocations;
             else if (trashFilter == 1) filtered = scan.Recommended;
             else if (trashFilter == 2) filtered = scan.Optional;
+            else if (cacheAnalysis) filtered = scan.CacheAnalysis;
         }
 
         if (q.Length > 0) {
@@ -534,7 +537,7 @@ public partial class MainWindowController {
             else{
                 var ids=Native.Filter(q,entries,useTree?(Func<Entry,string>)Category:null);
                 filtered=ids.Select(i=>entries[i]);
-                if(page==0&&q.Length>1&&!q.Any(c=>"*?!:".Contains(c))){
+                if(appTree&&q.Length>1&&!q.Any(c=>"*?!:".Contains(c))){
                     string key=q.Replace(" ","");
                     var direct=entries.Where(x=>x.Path.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0
                         ||x.Name.Replace(" ","").IndexOf(key,StringComparison.OrdinalIgnoreCase)>=0
@@ -574,6 +577,7 @@ public partial class MainWindowController {
         }
 
         if(page==0 && trashFilter==2) T("Hint").Text="含临时文件和待确认项，删除前请核对清单。";
+        else if(cacheAnalysis) T("Hint").Text="只看文件名和所在文件夹，判断可能有误。重新生成缓存不保证找回原来的内容。";
         B("Sort").Content = q.Length>0 && rankRows?(appTree?"可勾选":"相关性"):(appTree?"可勾选":"大小")+(ascending?"  ↑":"  ↓");
         BindRows(q);
 
@@ -595,15 +599,18 @@ public partial class MainWindowController {
     void UpdateSelectionSummary() {
         if (!ready) return;
         if(useTree && visible!=null)foreach(var e in visible.Where(n=>n.IsBranch))e.RefreshSelection();
-        int checkedCount=page==0?view.Count(x=>x.HasSelection):0;
-        long checkedSize=page==0?view.Sum(x=>x.CheckedBytes):0;
-        T("Selection").Text = page == 0
+        int checkedCount=appTree?view.Count(x=>x.HasSelection):0;
+        long checkedSize=appTree?view.Sum(x=>x.CheckedBytes):0;
+        T("Selection").Text = cacheAnalysis
+            ? "只读  ·  匹配占用 "+Entry.Format(view.Sum(x=>x.Size))
+            : page == 0
             ? "已选 " + checkedCount + " 项  ·  " + Entry.Format(checkedSize)
             : page==1 ? "展开查看操作" : page>=6 ? "只读" : "当前视图仅用于空间分析";
+        Show("Clean", !cacheAnalysis);
         B("Clean").Content = page == 0 ? (search.Text.Trim().Length > 0 ? "清理筛选所选" : "清理所选") : "前往垃圾清理";
         B("Clean").IsEnabled = page != 0 || checkedCount > 0;
-        Show("SelectAuto", page == 0);
-        Show("SelectNone", page == 0);
+        Show("SelectAuto", appTree);
+        Show("SelectNone", appTree);
         if(page>=6){
             int n=selectedFiles.Count;
             T("Selection").Text=n==0?"非核心文件可手动选择":"已选 "+n+" 个文件 · "+Entry.Format(selectedFiles.Values.Sum(x=>x.Size));
@@ -870,36 +877,37 @@ public partial class MainWindowController {
             Background = Color("#FBFBFD"),
             BorderBrush = Color("#E5E5EA"),
             BorderThickness = new Thickness(0, 0, 0, 1),
-            Height = 42,
-            Padding = new Thickness(16, 0, 16, 0)
+            Height = 40,
+            Padding = new Thickness(16, 0, 0, 0)
         };
         var barGrid = new Grid();
         var closeBtn = new Button {
-            Width = 12, Height = 12, Padding = new Thickness(0),
+            Width = 44, Height = 32, Padding = new Thickness(0),
             BorderThickness = new Thickness(0), Background = Brushes.Transparent,
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
-            ToolTip = "关闭", FocusVisualStyle = null, Cursor = Cursors.Hand
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+            ToolTip = "关闭", FocusVisualStyle = null, Cursor = Cursors.Arrow
         };
         var tpl = new ControlTemplate(typeof(Button));
-        var g = new FrameworkElementFactory(typeof(Grid));
-        var el = new FrameworkElementFactory(typeof(Ellipse));
-        el.SetValue(Shape.FillProperty, Color("#FF5F57"));
-        el.SetValue(Shape.StrokeProperty, Color("#E0443E"));
-        el.SetValue(Shape.StrokeThicknessProperty, 0.7);
+        var bd = new FrameworkElementFactory(typeof(Border));
+        bd.Name = "bg";
+        bd.SetValue(Border.BackgroundProperty, Brushes.Transparent);
         var xPath = new FrameworkElementFactory(typeof(WpfPath));
         xPath.Name = "gx";
-        xPath.SetValue(UIElement.VisibilityProperty, Visibility.Collapsed);
-        xPath.SetValue(WpfPath.DataProperty, Geometry.Parse("M3.5,3.5 L8.5,8.5 M8.5,3.5 L3.5,8.5"));
-        xPath.SetValue(Shape.StrokeProperty, Color("#4D0000"));
-        xPath.SetValue(Shape.StrokeThicknessProperty, 1.3);
-        xPath.SetValue(Shape.StrokeStartLineCapProperty, PenLineCap.Round);
-        xPath.SetValue(Shape.StrokeEndLineCapProperty, PenLineCap.Round);
-        g.AppendChild(el);
-        g.AppendChild(xPath);
-        tpl.VisualTree = g;
-        var trig = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-        trig.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible, "gx"));
-        tpl.Triggers.Add(trig);
+        xPath.SetValue(WpfPath.DataProperty, Geometry.Parse("M0,0 L9,9 M9,0 L0,9"));
+        xPath.SetValue(Shape.StrokeProperty, Color("#1D1D1F"));
+        xPath.SetValue(Shape.StrokeThicknessProperty, 1.1);
+        xPath.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        xPath.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        bd.AppendChild(xPath);
+        tpl.VisualTree = bd;
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, Color("#E81123"), "bg"));
+        hover.Setters.Add(new Setter(Shape.StrokeProperty, Brushes.White, "gx"));
+        var press = new Trigger { Property = ButtonBase.IsPressedProperty, Value = true };
+        press.Setters.Add(new Setter(Border.BackgroundProperty, Color("#C50F1F"), "bg"));
+        press.Setters.Add(new Setter(Shape.StrokeProperty, Brushes.White, "gx"));
+        tpl.Triggers.Add(hover);
+        tpl.Triggers.Add(press);
         closeBtn.Template = tpl;
         closeBtn.Click += (s, e) => d.Close();
         WindowChrome.SetIsHitTestVisibleInChrome(closeBtn, true);
@@ -909,10 +917,10 @@ public partial class MainWindowController {
             FontSize = 13.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = Color("#1D1D1F"),
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(34, 0, 34, 0)
+            Margin = new Thickness(0, 0, 50, 0)
         };
 
         barGrid.Children.Add(titleText);

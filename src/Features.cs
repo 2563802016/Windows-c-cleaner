@@ -189,6 +189,11 @@ public partial class MainWindowController {
         }
         if(x.IsLocation){
             var filesForCleanup=x.Evidence.OrderByDescending(f=>f.Size);
+            if(x.CacheMatch){
+                ShowListDialog(x.Name+" · 缓存明细",x.CategoryLabel+"\n"+x.Note+"\n"+x.Evidence.Count.ToString("N0")+" 个文件  ·  "+x.Display+"  ·  仅根据文件名和所在文件夹判断",
+                    filesForCleanup.Select(f=>"只读    "+Entry.Format(f.Size)+"    "+f.Full),false);
+                return;
+            }
             if(ShowListDialog("文件明细",x.Name+"  ·  "+x.Type+"  ·  "+x.SelectableCount+" 个可清理文件  ·  "+x.PathSize,
                 filesForCleanup.Select(f=>"可清理    "+Entry.Format(f.Size)+"    "+f.Full),true,"核对可清理文件"))SelectRemaining(x.Parts);
             return;

@@ -111,6 +111,11 @@ public partial class Scanner {
         }
         foreach(var list in new[]{CacheAudit,AppLocations,Recommended,Optional})
             list.RemoveAll(e=>e.Evidence.Count==0);
+        foreach(var row in CacheAnalysis.Where(e=>changed.Contains(e.Path))){
+            if(row.Evidence.RemoveAll(f=>f.Removed)==0)continue;
+            row.RefreshCacheMatch();
+        }
+        CacheAnalysis.RemoveAll(e=>e.Evidence.Count==0);
         foreach(var group in Groups.Where(e=>e.Group&&e.Sources.Any(s=>changed.Contains(s.Path)))){
             group.Parts.RemoveAll(EmptyPart);
             group.Sources.RemoveAll(e=>e.Evidence.Count==0);

@@ -123,6 +123,37 @@ public partial class MainWindowController {
         catch(UnauthorizedAccessException){return fallback;}
     }
 
+    static void DeleteFiles(Scanner scan,List<DeleteItem> items,BatchProgress progress,
+        CleanResult result,List<IndexedFile> removed,Dictionary<string,string> failures){
+        var active=scan.ActiveVersions(items.Select(i=>i.File));
+        // The snapshot and selection stay read-only until all workers have joined.
+        // Limit outstanding disk operations even on machines with many cores.
+        int workers=items.Count<32?1:Math.Min(8,Environment.ProcessorCount);
+        Parallel.ForEach(items,new ParallelOptions{MaxDegreeOfParallelism=workers},item=>{
+            var f=item.File;
+            string path=f.Full;
+            progress.Path=path;
+            string reason;
+            bool ok;
+            if(active.Any(root=>Scanner.Under(f.Parent,root))){
+                ok=false;reason="旧版组件仍在使用或无法核实状态";
+            }else if(item.Candidate==null){
+                ok=Cleaner.RemoveManual(scan,item.Row,f,out reason);
+            }else{
+                ok=Cleaner.Remove(scan,item.Row.Rule,item.Candidate,out reason);
+            }
+            // Record completed deletions even if another worker throws.
+            lock(progress){
+                if(ok){
+                    removed.Add(f);
+                    result.DeletedCount++;
+                    result.DeletedBytes+=f.Size;
+                }else failures[path]=reason;
+                progress.Completed++;
+            }
+        });
+    }
+
     async Task DeleteConfirmed(IEnumerable<DeleteItem> selection){
         if(!ready||cleaning)return;
         var items=selection.GroupBy(i=>i.File.Id).Select(g=>g.First()).ToList();
@@ -140,26 +171,7 @@ public partial class MainWindowController {
         try{
             await Task.Run(()=>{
                 result.FreeBefore=FreeBytes(0);
-                var active=scan.ActiveVersions(items.Select(i=>i.File));
-                foreach(var item in items){
-                    var f=item.File;
-                    progress.Path=f.Full;
-                    string reason;
-                    bool ok;
-                    if(active.Any(root=>Scanner.Under(f.Parent,root))){
-                        ok=false;reason="旧版组件仍在使用或无法核实状态";
-                    }else if(item.Candidate==null){
-                        ok=Cleaner.RemoveManual(scan,item.Row,f,out reason);
-                    }else{
-                        ok=Cleaner.Remove(scan,item.Row.Rule,item.Candidate,out reason);
-                    }
-                    if(ok){
-                        removed.Add(f);
-                        result.DeletedCount++;
-                        result.DeletedBytes+=f.Size;
-                    }else lastFailures[f.Full]=reason;
-                    progress.Completed++;
-                }
+                DeleteFiles(scan,items,progress,result,removed,lastFailures);
                 // Recheck only failed paths. Find other known cleanup candidates
                 // in the same folders from the index, without opening those files.
                 var folders=items.GroupBy(i=>i.File.Parent,StringComparer.OrdinalIgnoreCase).ToList();
@@ -191,7 +203,7 @@ public partial class MainWindowController {
         }catch(Exception ex){
             progressWindow=null;
             dialog.Close();
-            ShowInfoDialog("清理中断","已删除 "+result.DeletedCount+" 个文件。"+ex.Message);
+            ShowInfoDialog("清理中断","已删除 "+result.DeletedCount+" 个文件。"+ex.GetBaseException().Message);
             return;
         }finally{
             EndProgress(pulse);

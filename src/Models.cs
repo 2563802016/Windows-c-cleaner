@@ -26,7 +26,23 @@ public class Entry : INotifyPropertyChanged {
     // actually selects contribute to the cleanup column and branch totals.
     public long SelectableBytes {get{return !PathSelectable?0:ManualPath?ManualBytes:Parts.Sum(p=>p.Size);}}
     public long MatchedBytes;
-    public long ListBytes {get{return IsLocation?SelectableBytes:Size;}}
+    public long ListBytes {get{return IsLocation && !CacheMatch?SelectableBytes:Size;}}
+    internal bool CacheMatch;
+    internal string CategoryLabel {get{
+        if(!CacheMatch)return Type;
+        switch(Type){
+            case "通常可重建":return "通常可重建（删除后，软件一般能重新生成或下载）";
+            case "可重建但可能含隐私":return "可重建但可能含隐私（如能重新生成的私人照片预览）";
+            case "疑似个人信息":return "疑似个人信息（可能有账号、聊天记录或私人文件）";
+            case "用途不明":return "用途不明（不确定删了有什么影响，建议保留）";
+            default:return Type;
+        }
+    }}
+    internal void RefreshCacheMatch(){
+        Size=Evidence.Sum(f=>f.Size);
+        SearchTerms=CategoryLabel+" "+Note+" "+string.Join(" ",Evidence.Select(f=>f.Name));
+    }
+    public string LocationType {get{return CacheMatch?Name:Type;}}
     public int SelectableCount {get{return !PathSelectable?0:ManualPath?ManualCount:Parts.Sum(p=>p.Rule.Files.Count);}}
     public bool ManualPath {get{return IsLocation && CanManual && Parts.Count==0;}}
     public bool PathSelectable {get{return Selectable || ManualPath;}}
@@ -59,14 +75,16 @@ public class Entry : INotifyPropertyChanged {
     public long CheckedBytes {get{return ManualMarked?ManualBytes:Parts.Where(p=>p.Chosen).Sum(p=>p.Size);}}
     public string PathTitle {get{
         if(!IsLocation || Evidence==null)return Path;
+        if(CacheMatch)return Note+"  ·  "+Evidence.Count.ToString("N0")+" 个文件\n"+Path;
         if(Parts.Any(p=>p.Rule.TempTree))return Path+"   （"+SelectableCount+" 个可选文件，目录共 "+Format(MatchedBytes)+"）";
         int busy=Evidence.Count(f=>f.Busy||f.Denied);
         return Path+"   （"+SelectableCount+" 个可选文件"+(busy>0?"，"+busy+" 个需重试":"")+"）";
     }}
     public string PathAdvice {get{return ManualPath?"待确认":Selectable?Advice:"只读";}}
-    public string PathSize {get{return PathSelectable?Format(SelectableBytes):"—";}}
+    public string PathSize {get{return CacheMatch?Display:PathSelectable?Format(SelectableBytes):"—";}}
     public string PathHint {get{
         if(!IsLocation)return Path;
+        if(CacheMatch)return Name+" · "+CategoryLabel+" · "+Display+"\n"+PathTitle;
         return Path+"\n匹配占用 "+Display+" · 可勾选 "+Format(SelectableBytes)+"\n"+Note;
     }}
     public Entry MoreFor;
@@ -75,7 +93,8 @@ public class Entry : INotifyPropertyChanged {
     public List<Entry> Children,SummaryParts;
     public bool Compact {get;set;}
     public bool ShowSubtitle {get{return !Compact||Open;}}
-    public double RowHeight {get{return ShowSubtitle?56:34;}}
+    public System.Windows.TextWrapping NameWrapping {get{return CacheMatch?System.Windows.TextWrapping.Wrap:System.Windows.TextWrapping.NoWrap;}}
+    public double RowHeight {get{return CacheMatch&&IsBranch?68:ShowSubtitle?56:34;}}
     public double IconSize {get{return Compact?22:28;}}
     public bool IsBranch {get{return BranchKey!=null;}}
     public int TreeLevel {get;set;}
@@ -137,6 +156,7 @@ public class Entry : INotifyPropertyChanged {
     public string Subtitle {
         get {
             if(IsBranch){
+                if(CacheMatch)return Note;
                 if(Children!=null && Children.Count>0 && Children[0].IsLocation){
                     int selectable=Children.Count(e=>e.PathSelectable);
                     long bytes=Children.Sum(e=>e.CheckedBytes);
