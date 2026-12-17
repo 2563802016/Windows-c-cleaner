@@ -94,6 +94,80 @@ class LeftoverTests {
         }
     }
 
+    static void CheckProgramRefresh(string root) {
+        // Keep this window unloaded so the test cannot start a real disk scan.
+        var ctrl = new MainWindowController();
+        ctrl.Initialize();
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var type = ctrl.GetType();
+        var scan = new Scanner();
+        type.GetField("scan", flags).SetValue(ctrl, scan);
+        type.GetField("ready", flags).SetValue(ctrl, true);
+        var library = Path.Combine(root, "steamapps");
+        var gamePath = Path.Combine(library, @"common\SampleGame");
+        Directory.CreateDirectory(gamePath);
+        var manifest = Path.Combine(library, "appmanifest_42.acf");
+        File.WriteAllText(manifest, "test");
+        var games = scan.Pages[1];
+        for (int i = 0; i < 25; i++) {
+            games.Add(new Entry("SampleGame" + i, gamePath, 1000-i, "安装目录", "", 4) {
+                Installed = true, Record = new InstallRecord()
+            });
+        }
+        var target = games[5];
+        var record = typeof(InstallRecord);
+        record.GetField("FileName", flags).SetValue(target.Record, "steam.exe");
+        record.GetField("Arguments", flags).SetValue(target.Record, "steam://uninstall/42");
+        type.GetMethod("Navigate", flags).Invoke(ctrl, new object[] { 1, Scanner.Root });
+        var rows = (ListBox)ctrl.Window.FindName("Rows");
+        var toggle = type.GetMethod("ToggleBranch", flags);
+        toggle.Invoke(ctrl, new object[] { rows.Items[0] });
+        toggle.Invoke(ctrl, new object[] { rows.Items[rows.Items.Count-1] });
+        var source = rows.ItemsSource;
+        type.GetMethod("TrackRemoval", flags).Invoke(ctrl, new object[] { target });
+        ctrl.Window.Dispatcher.BeginInvoke(new Action(() => type.GetMethod("RecheckRemovals", flags).Invoke(ctrl, null)));
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        int ticks = 0;
+        timer.Tick += (s, e) => {
+            if (++ticks == 3) {
+                Check(games.Contains(target), "existing Steam manifest keeps game listed");
+                File.Delete(manifest);
+            }
+            if (!games.Contains(target) || ticks >= 50) { timer.Stop(); frame.Continue = false; }
+        };
+        timer.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+        var counts = (TextBlock[])type.GetField("navCounts", flags).GetValue(ctrl);
+        Check(games.Count == 24 && counts[1].Text == "24" && !rows.Items.Contains(target),
+            "delayed Steam removal updates rows and sidebar without a disk scan");
+        Check(rows.ItemsSource == source && rows.Items.Count == 25 && ((Entry)rows.Items[0]).Open,
+            "expanded group keeps its loaded rows after removal");
+        var search = (TextBox)ctrl.Window.FindName("Search");
+        search.Text = "SampleGame";
+        var desktop = games[0];
+        record.GetField("Registry", flags).SetValue(desktop.Record, 1);
+        record.GetField("Id", flags).SetValue(desktop.Record, "CleanCAbsent-" + Guid.NewGuid().ToString("N"));
+        type.GetMethod("TrackRemoval", flags).Invoke(ctrl, new object[] { desktop });
+        ctrl.Window.Dispatcher.BeginInvoke(new Action(() => type.GetMethod("RecheckRemovals", flags).Invoke(ctrl, null)));
+        var registryFrame = new System.Windows.Threading.DispatcherFrame();
+        var poll = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        int checks = 0;
+        poll.Tick += (s, e) => {
+            if (!games.Contains(desktop) || ++checks >= 60) { poll.Stop(); registryFrame.Continue = false; }
+        };
+        poll.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(registryFrame);
+        Check(games.Count == 23 && !rows.Items.Contains(desktop), "missing desktop registration retires only its own row");
+        var remove = type.GetMethod("RefreshProgramList", flags);
+        remove.Invoke(ctrl, new object[] { new[] { desktop, target } });
+        Check(search.Text == "SampleGame" && counts[1].Text == "23" && rows.Items.Count == 24,
+            "filter survives targeted refresh and duplicate notifications");
+        remove.Invoke(ctrl, new object[] { games.ToArray() });
+        Check(rows.Items.Count == 0 && counts[1].Text == "0", "empty software group disappears");
+        ctrl.Window.Close();
+    }
+
     [STAThread]
     public static void Main(string[] args) {
         string token = "CleanCQaApp" + Guid.NewGuid().ToString("N").Substring(0, 8);
@@ -208,6 +282,7 @@ class LeftoverTests {
             var app = new Application();
             var ctrl = new MainWindowController();
             ctrl.Initialize();
+            CheckProgramRefresh(root);
             ctrl.Window.ShowActivated = false;
             ctrl.Window.ShowInTaskbar = false;
             ctrl.Window.Left = -4000;
@@ -241,7 +316,28 @@ class LeftoverTests {
             SaveWindow(dlg, Path.Combine("work", "qa.leftover-dialog-expanded.png"));
             dlg.Close();
 
+            var unverified = LeftoverScanner.Scan(ctx);
+            var reviewDlg = ctrl.BuildLeftoverDialog(unverified, out refresh, true);
+            SaveWindow(reviewDlg, Path.Combine("work", "qa.unverified-leftovers.png"));
+            var reviewDelete = (Button)FindNamed(reviewDlg, "DeleteLeftoversBtn");
+            Check(unverified.Roots.All(r => r.IsChecked == false) && !reviewDelete.IsEnabled && !reviewDelete.IsDefault,
+                "unconfirmed uninstall requires explicit selection before deletion");
+            reviewDlg.Close();
+
             // 5b. Test UninstallWaitDialog & ManualCloseUninstallPrompt behavior + screenshots
+            var directState = new UninstallWaitState { Status = "正在等待卸载完成，尚未检测到安装登记移除…" };
+            var directDlg = ctrl.BuildUninstallWaitDialog("Stardew Valley", directState, owner => {
+                throw new Exception("Direct scan should bypass the stop prompt");
+            });
+            SaveWindow(directDlg, Path.Combine("work", "qa.uninstall-direct.png"));
+            var scanBtn = (Button)FindNamed(directDlg, "WaitScanNowBtn");
+            Check(scanBtn != null && scanBtn.IsVisible && scanBtn.IsEnabled && !scanBtn.IsDefault,
+                "manual scan is immediately available without being the default action");
+            scanBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            directState.AutoCompleted = true;
+            Check(!directDlg.IsVisible && directState.ManualAction == ManualCloseUninstallAction.ScanNow,
+                "direct scan closes wait dialog without prompt and survives late automatic completion");
+
             var waitState = new UninstallWaitState { Status = "正在等待原厂卸载程序完成（尚未检测到安装登记移除）…" };
             int promptCalls = 0;
             var waitDlg = ctrl.BuildUninstallWaitDialog("小黑盒", waitState, owner => {

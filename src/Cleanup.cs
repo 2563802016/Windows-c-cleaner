@@ -252,7 +252,7 @@ public partial class MainWindowController {
             }
             if(page==6){mapData=children;Draw();}
             DisplayFiles();
-        }else Render();
+        }else Render(true);
     }
 }
 }

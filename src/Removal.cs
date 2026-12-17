@@ -12,6 +12,65 @@ public partial class MainWindowController {
     UninstallContext lastUninstallContext;
     int removalExit;
 
+    // Keep native snapshot IDs intact. Only retire rows from the live software list.
+    readonly Dictionary<Entry, string> pendingRemovals = new Dictionary<Entry, string>();
+    int removalCheck;
+
+    void TrackRemoval(Entry app) {
+        string marker = null;
+        if (app.ViaSteam) {
+            var common = Directory.GetParent(app.Path);
+            uint id;
+            if (common != null && common.Name.Equals("common", StringComparison.OrdinalIgnoreCase) &&
+                common.Parent != null && common.Parent.Name.Equals("steamapps", StringComparison.OrdinalIgnoreCase) &&
+                uint.TryParse(app.Record.Arguments.Substring("steam://uninstall/".Length), out id)) {
+                var manifest = Path.Combine(common.Parent.FullName, "appmanifest_" + id + ".acf");
+                if (File.Exists(manifest)) marker = manifest;
+            }
+        }
+        pendingRemovals[app] = marker;
+    }
+
+    static bool MarkerRemoved(string marker) {
+        return marker != null && Missing(marker) && Directory.Exists(Path.GetDirectoryName(marker));
+    }
+
+    void RefreshProgramList(IEnumerable<Entry> removed) {
+        bool changed = false;
+        foreach (var app in removed) {
+            pendingRemovals.Remove(app);
+            changed |= scan.Pages[1].Remove(app);
+        }
+        if (!changed) return;
+        navCounts[1].Text = scan.Pages[1].Count.ToString();
+        navButtons[1].ToolTip = Titles[1] + "  ·  " + navCounts[1].Text + " 项\n" + PageTips[1];
+        Drive();
+        if (page == 1 && programMode == 0) Render(true);
+    }
+
+    // Settings and some launchers publish their uninstall result after returning.
+    // Only query entries involved in an uninstall since the last snapshot.
+    async void RecheckRemovals() {
+        if (!ready || cleaning || pendingRemovals.Count == 0) return;
+        var snapshot = scan;
+        int request = ++removalCheck;
+        Func<bool> current = () => ready && !cleaning && snapshot == scan && request == removalCheck;
+        try {
+            foreach (int delay in new[] { 0, 1000, 3000, 6000, 10000 }) {
+                if (pendingRemovals.Count == 0) break;
+                if (delay > 0) await Task.Delay(delay);
+                if (!current()) break;
+                var targets = pendingRemovals.ToArray();
+                var removed = await Task.Run(() => targets.Where(pair =>
+                    Scanner.Present(pair.Key) == false || MarkerRemoved(pair.Value)).Select(pair => pair.Key).ToList());
+                if (!current()) break;
+                RefreshProgramList(removed);
+            }
+        } catch (Exception ex) {
+            Cleaner.WriteLog("更新已装软件列表失败 " + ex.Message);
+        }
+    }
+
     void StartRemoval(Entry x) {
         if (!ready || cleaning || !x.CanUninstall) return;
         var info = x.Record;
@@ -29,9 +88,10 @@ public partial class MainWindowController {
             lines.AddRange(before.Select(y => new SheetLine(y.Display + "   " + y.Path, y.Path)));
         }
         string note = (x.StoreReady ? "将移除当前用户的应用和本地应用数据。" : "将启动该软件自带的卸载程序，请先保存工作并备份重要资料。") +
-            "\n卸载完成前会一直等待；检测到卸载完成后，CleanC 会自动弹窗扫描残留文件和注册表项，默认勾选供你一键删除或放弃。";
+            "\n检测到卸载完成后会自动检查残留。如果卸载已完成但窗口仍在等待，可点击「已卸载，检查残留」。";
         if (!ShowListDialog("卸载 " + x.Name, note, lines, true, x.StoreReady ? "确认卸载" : "打开原厂卸载程序")) return;
         x.CheckPaths = roots;
+        TrackRemoval(x);
         lastUninstallContext = UninstallContext.Capture(scan, x);
         ReviewRemoval(x, true);
     }
@@ -45,6 +105,7 @@ public partial class MainWindowController {
 
         if (!uninstall) {
             await ScanAndPromptLeftovers(app, ctx);
+            RecheckRemovals();
             return;
         }
 
@@ -57,94 +118,65 @@ public partial class MainWindowController {
                 ? "正在卸载商店应用，请稍候…"
                 : "正在启动原厂卸载程序，请在弹出的卸载窗口中完成操作…"
         };
-        var gone = new List<IndexedFile>();
-        var missingRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        bool? present = null;
-        bool detectedCompleted = false;
-        bool scanFinished = false;
-        Exception launchError = null;
-        LeftoverScanResult leftovers = null;
-
+        var snapshot = scan;
+        string marker = pendingRemovals[app];
+        int exitCode = 0;
+        Exception monitorError = null;
         var monitorTask = Task.Run(() => {
             try {
-                removalExit = scan.Uninstall(app);
-            } catch (Exception ex) {
-                launchError = ex;
-                waitState.AutoCompleted = true;
-                return;
-            }
-
-            // Wait indefinitely until uninstall is actually detected as completed,
-            // or until the user manually closes the waiting dialog.
-            while (!cts.IsCancellationRequested) {
-                present = Scanner.Present(app);
-                bool installGone = !string.IsNullOrEmpty(ctx.InstallPath) && Missing(ctx.InstallPath);
-                if (present == false || (present == null && removalExit == 0 && installGone)) {
-                    detectedCompleted = true;
-                    break;
+                exitCode = snapshot.Uninstall(app);
+                while (!cts.IsCancellationRequested) {
+                    bool? present = Scanner.Present(app);
+                    if (present == false || MarkerRemoved(marker) || (present == null && exitCode == 0 &&
+                        !string.IsNullOrEmpty(ctx.InstallPath) && Missing(ctx.InstallPath))) {
+                        LeftoverScanner.WaitForInstallerSettle(ctx, s => waitState.Status = s, cts.Token);
+                        return;
+                    }
+                    waitState.Status = "正在等待卸载完成，尚未检测到安装登记移除…";
+                    if (cts.Token.WaitHandle.WaitOne(500)) return;
                 }
-                waitState.Status = "正在等待原厂卸载程序完成（尚未检测到安装登记移除）…";
-                if (cts.Token.WaitHandle.WaitOne(500)) return;
+            } catch (Exception ex) {
+                monitorError = ex;
+            } finally {
+                waitState.AutoCompleted = true;
             }
-
-            if (cts.IsCancellationRequested || !detectedCompleted) return;
-
-            // Give self-copying / child uninstallers (NSIS, Electron, Inno Setup) time to finish removing files.
-            LeftoverScanner.WaitForInstallerSettle(ctx, s => waitState.Status = s, cts.Token);
-            if (cts.IsCancellationRequested) return;
-
-            waitState.Status = "正在更新文件索引…";
-            CollectRemovedCheckPaths(app, gone, missingRoots);
-            if (cts.IsCancellationRequested) return;
-
-            waitState.Status = "正在深度扫描残留文件、快捷方式和注册表…";
-            leftovers = LeftoverScanner.Scan(ctx, p => waitState.Status = p);
-            scanFinished = true;
-            waitState.AutoCompleted = true;
         });
-        var disposeTask = monitorTask.ContinueWith(_ => {
-            try { cts.Dispose(); } catch { }
-        });
-        if (disposeTask == null) { }
 
         try {
-            var waitDialog = BuildUninstallWaitDialog(app.Name, waitState);
-            waitDialog.ShowDialog();
+            BuildUninstallWaitDialog(app.Name, waitState).ShowDialog();
         } finally {
-            try { cts.Cancel(); } catch { }
+            cts.Cancel();
+            // The native uninstaller may still be running after a manual choice.
+            monitorTask.GetAwaiter().OnCompleted(() => cts.Dispose());
             cleaning = false;
             UpdateSelectionSummary();
         }
 
-        if (launchError != null) {
-            ShowInfoDialog("无法启动卸载程序", launchError.Message);
+        bool automatic = waitState.ManualAction == ManualCloseUninstallAction.ContinueWaiting;
+        if (automatic && monitorError != null) {
+            RecheckRemovals();
+            ShowInfoDialog("无法启动或检测卸载程序", monitorError.Message);
             return;
         }
 
         lastReview = app;
-
-        if (scanFinished) {
-            if (present == false) scan.Pages[1].Remove(app);
-            RefreshAffected(gone);
-            UpdatePostReviewRows(app, present, missingRoots);
-            await PromptAndCleanLeftovers(app, ctx, leftovers);
+        reviewStatus = "";
+        Show("After", true);
+        removalExit = automatic ? exitCode : 0;
+        if (waitState.ManualAction == ManualCloseUninstallAction.Abort) {
+            reviewStatus = app.Name + " · 已停止等待。";
+            UpdatePostReviewRows(app, null, new HashSet<string>());
+            RecheckRemovals();
             return;
         }
-
-        if (present == false) {
-            scan.Pages[1].Remove(app);
-            if (page == 1) Render();
+        if (!automatic && marker == null && !app.StoreReady && !string.IsNullOrEmpty(ctx.InstallPath)) {
+            // After explicit confirmation a stale registration can outlive the install directory.
+            pendingRemovals[app] = ctx.InstallPath;
         }
 
-        if (waitState.ManualAction == ManualCloseUninstallAction.ScanNow) {
-            await ScanAndPromptLeftovers(app, ctx);
-            return;
-        }
-
-        // User manually chose "停止并退出" without detected uninstall completion
-        reviewStatus = app.Name + " · " + (detectedCompleted ? "已卸载完成，已取消残留扫描。" : "已手动停止等待，未检测到卸载完成。");
-        UpdatePostReviewRows(app, present ?? true, missingRoots);
-        if (page == 1) Render();
+        // Both completion paths converge here. A late monitor callback cannot start another scan.
+        await ScanAndPromptLeftovers(app, ctx);
+        RecheckRemovals();
     }
 
     void CollectRemovedCheckPaths(Entry app, List<IndexedFile> gone, HashSet<string> missingRoots) {
@@ -171,9 +203,17 @@ public partial class MainWindowController {
         var gone = new List<IndexedFile>();
         var missingRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool? present = null;
+        string marker;
+        pendingRemovals.TryGetValue(app, out marker);
         try {
-            await Task.Run(() => {
+            bool removed = await Task.Run(() => {
                 present = Scanner.Present(app);
+                return present == false || MarkerRemoved(marker) ||
+                    (present == null && removalExit == 0 && !string.IsNullOrEmpty(ctx.InstallPath) &&
+                     Missing(ctx.InstallPath) && Directory.Exists(Path.GetPathRoot(ctx.InstallPath)));
+            });
+            if (removed) RefreshProgramList(new[] { app });
+            await Task.Run(() => {
                 CollectRemovedCheckPaths(app, gone, missingRoots);
                 leftovers = LeftoverScanner.Scan(ctx, p => progress.Path = p);
             });
@@ -186,29 +226,22 @@ public partial class MainWindowController {
             cleaning = false;
             UpdateSelectionSummary();
         }
-        if (present == false) {
-            scan.Pages[1].Remove(app);
-        }
         if (gone.Count > 0) RefreshAffected(gone);
-        else if (present == false && page == 1) Render();
         UpdatePostReviewRows(app, present, missingRoots);
-        await PromptAndCleanLeftovers(app, ctx, leftovers);
+        await PromptAndCleanLeftovers(app, ctx, leftovers, present != false);
     }
 
-    async Task PromptAndCleanLeftovers(Entry app, UninstallContext ctx, LeftoverScanResult leftovers) {
+    async Task PromptAndCleanLeftovers(Entry app, UninstallContext ctx, LeftoverScanResult leftovers, bool unverified) {
         if (leftovers == null || !leftovers.HasLeftovers) {
-            reviewStatus = app.Name + " · 已卸载干净，未发现残留痕迹。";
-            programMode = 0;
-            Navigate(1, Scanner.Root);
-            ShowInfoDialog("卸载完成 · 未发现残留",
-                app.Name + " 已卸载完成，未在常见目录、快捷方式或注册表中检测到残留痕迹。");
+            reviewStatus = app.Name + " · 未发现残留痕迹。";
+            ShowInfoDialog("检查完成 · 未发现残留",
+                "未在常见目录、快捷方式或注册表中发现 " + app.Name + " 的残留痕迹。");
             return;
         }
 
-        bool confirmed = ShowLeftoverDialog(leftovers);
+        bool confirmed = ShowLeftoverDialog(leftovers, unverified);
         if (!confirmed) {
             reviewStatus = app.Name + " · 已放弃清理 " + leftovers.TotalTopCount + " 处残留（点击「卸载复查」可重新扫描清理）。";
-            if (page == 1) Render();
             return;
         }
 
@@ -258,7 +291,8 @@ public partial class MainWindowController {
             EndProgress(pulse);
             dialog.Close();
             cleaning = false;
-            RefreshAffected(removedIndexed);
+            if (removedIndexed.Count > 0) RefreshAffected(removedIndexed);
+            else Drive();
             UpdateSelectionSummary();
         }
 
@@ -266,7 +300,6 @@ public partial class MainWindowController {
             cleanResult.DeletedDirectories + " 个目录（" + Entry.Format(cleanResult.DeletedBytes) + "）及 " +
             cleanResult.TotalRegistryDeleted + " 项注册表。";
         UpdatePostReviewRows(app, false, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-        if (page == 1) Render();
         ShowLeftoverCleanSummary(app.Name, cleanResult);
     }
 

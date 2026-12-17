@@ -313,6 +313,8 @@ public partial class MainWindowController {
             if (cleaning) e.Cancel = true;
             else if (stop != null) stop.Cancel();
         };
+        Window.Closed += (s, e) => { removalCheck++; pendingRemovals.Clear(); };
+        Window.Activated += (s, e) => RecheckRemovals();
         Window.Loaded += (s, e) => { Run(); CheckUpdatesOnStartup(); };
     }
 
@@ -417,6 +419,7 @@ public partial class MainWindowController {
     readonly Dictionary<string,string> lastFailures=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
     async void Run() {
         if (cleaning || timer.IsEnabled) return;
+        pendingRemovals.Clear();
         ResetCacheSelection();mapLevels.Clear();
         Lock(true);
         Drive();
@@ -535,6 +538,7 @@ public partial class MainWindowController {
         if(index!=1) programMode=0;
         ResetCacheSelection();
         page = index;
+        if (page == 1) RecheckRemovals();
         Show("DriveCard",index<6);Show("ScopeBar",index>=6);
         Show("MapTools", index >= 6); Show("AppToolsWrap", index == 1);
         Show("After", lastReview != null);
@@ -567,7 +571,7 @@ public partial class MainWindowController {
         UpdateSelectionSummary();
     }
 
-    void Render() {
+    void Render(bool keepProgramRows = false) {
         if (!ready) return;
         string q = search.Text.Trim();
         T("TypeHead").Text=cacheAnalysis?"文件数":page==0?"匹配占用":"类型";
@@ -636,7 +640,7 @@ public partial class MainWindowController {
         rows.Tag=cacheAnalysis?"analysis":null;
         if(page==6)T("Hint").Text="已展示 "+Entry.Format(view.Sum(x=>Math.Max(0,x.Size)))+"（不含 Windows 与未读区），点击色块下钻。";
         B("Sort").Content = cacheAnalysis?"总大小"+(cacheAscending?"  ↑":"  ↓"):q.Length>0 && rankRows?(appTree?"可勾选":"相关性"):(appTree?"可勾选":"大小")+(ascending?"  ↑":"  ↓");
-        BindRows(q);
+        BindRows(q, keepProgramRows && page == 1 && programMode == 0);
 
         Show("Rows", page != 6);
         Show("Map", page == 6);
@@ -735,8 +739,10 @@ public partial class MainWindowController {
                 case "selectManual": case "selectOptional": case "selectAll": ToggleBulkSelection(x,(string)b.Tag); break;
                 case "uninstall": StartRemoval(x); break;
                 case "settings":
-                    if (ready && !cleaning && x.HasSettings)
+                    if (ready && !cleaning && x.HasSettings) {
+                        TrackRemoval(x);
                         Process.Start(new ProcessStartInfo("ms-settings:appsfeatures") { UseShellExecute = true });
+                    }
                     break;
                 case "review": Inspect(x); break;
                 case "details": ShowListDialog(x.Name, x.Caption, x.Rule.Files.Select(f => new SheetLine(f.Info, f.Path)), false); break;

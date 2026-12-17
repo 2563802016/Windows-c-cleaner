@@ -121,7 +121,8 @@ public partial class MainWindowController {
             MoreFor=parent,TreeLevel=parent.TreeLevel+1,BranchKey=parent.BranchKey+"/more"
         };
     }
-    void BindRows(string query){
+    void BindRows(string query, bool keepProgramRows){
+        var previous = keepProgramRows ? roots.ToDictionary(n=>n.BranchKey) : null;
         roots.Clear();
         searching=query.Length>0;
         Show("ToggleTree",useTree && view.Count>0);
@@ -141,9 +142,26 @@ public partial class MainWindowController {
             foreach(var node in roots)node.Bar=node.Size<=0?0:Math.Max(3,96*node.Size/max);
         }
         T("CountText").Text=roots.Count+(appTree?" 组":" 类");
-        visible=new ObservableCollection<Entry>(Contents(roots));
-        rows.ItemsSource=visible;
-        if(visible.Count>0)rows.ScrollIntoView(visible[0]);
+        if(previous!=null && visible!=null){
+            foreach(var node in roots){
+                Entry old;
+                if(!previous.TryGetValue(node.BranchKey,out old))continue;
+                node.Limit=old.Limit;
+                node.Open=old.Open;
+            }
+            // Keep the bound collection and scroll position while patching the grouped rows.
+            int i=0;
+            foreach(var item in Contents(roots)){
+                if(i==visible.Count)visible.Add(item);
+                else if(visible[i]!=item)visible[i]=item;
+                i++;
+            }
+            while(visible.Count>i)visible.RemoveAt(visible.Count-1);
+        }else{
+            visible=new ObservableCollection<Entry>(Contents(roots));
+            rows.ItemsSource=visible;
+            if(visible.Count>0)rows.ScrollIntoView(visible[0]);
+        }
         UpdateTreeButton();
     }
     bool ShouldExpandAll {get{return cacheAnalysis?roots.Any(r=>!r.Open):!roots.Any(r=>r.Open);}}

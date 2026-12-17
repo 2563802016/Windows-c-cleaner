@@ -256,7 +256,7 @@ internal sealed class AppIcons {
         var images=new Dictionary<Entry,ImageSource>();
         try { ReadApps(); } catch (Exception) { /* Shell unavailable: keep file icons. */ }
         for (int page=0; page<=3; page++) {
-            foreach (Entry entry in scan.Pages[page]) {
+            foreach (Entry entry in scan.Pages[page].ToArray()) {
                 token.ThrowIfCancellationRequested();
                 try {
                     var image=Resolve(scan,entry,page);

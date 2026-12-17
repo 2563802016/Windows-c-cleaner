@@ -351,9 +351,10 @@ public partial class MainWindowController {
         };
     }
 
-    public Window BuildLeftoverDialog(LeftoverScanResult scanResult, out Action refreshSummary) {
+    public Window BuildLeftoverDialog(LeftoverScanResult scanResult, out Action refreshSummary, bool unverified = false) {
         string appName = scanResult.Context != null ? scanResult.Context.AppName : "软件";
-        string title = "发现残留痕迹 · " + appName;
+        if (unverified) foreach (var category in scanResult.Roots) category.IsChecked = false;
+        string title = (unverified ? "核对可能的残留 · " : "发现残留痕迹 · ") + appName;
         double w = Window != null && Window.ActualWidth > 100 ? Math.Min(820, Window.ActualWidth - 48) : 780;
         double h = Window != null && Window.ActualHeight > 100 ? Math.Min(580, Window.ActualHeight - 36) : 540;
         var dialog = CreateSheet(title, w, h, true);
@@ -383,14 +384,16 @@ public partial class MainWindowController {
             parts.Add("注册表 " + scanResult.RegistryCount + " 项");
         }
         bannerStack.Children.Add(new TextBlock {
-            Text = appName + " 卸载后仍发现残留：" + string.Join("，", parts),
+            Text = appName + (unverified ? " · 可能的残留：" : " 卸载后仍发现残留：") + string.Join("，", parts),
             FontSize = 13,
             FontWeight = FontWeights.SemiBold,
             Foreground = Color("#92400E"),
             TextWrapping = TextWrapping.Wrap
         });
         bannerStack.Children.Add(new TextBlock {
-            Text = "以下残留项已默认勾选，点「删除所选」将直接永久删除，或点「放弃」保留全部项目。可展开目录核对或取消不想删的项。",
+            Text = unverified
+                ? "CleanC 尚未确认卸载完成，以下项目默认不勾选。请核对安装文件、存档和个人数据，只勾选确定要删除的项目。"
+                : "以下残留项已默认勾选，点「删除所选」将直接永久删除，或点「放弃」保留全部项目。可展开目录核对或取消不想删的项。",
             FontSize = 12,
             Foreground = Color("#78350F"),
             TextWrapping = TextWrapping.Wrap,
@@ -449,7 +452,7 @@ public partial class MainWindowController {
             Height = 34,
             Padding = new Thickness(20, 0, 20, 0),
             Margin = new Thickness(10, 0, 0, 0),
-            IsDefault = true
+            IsDefault = !unverified
         };
         var skipBtn = new Button {
             Name = "SkipLeftoversBtn",
@@ -558,9 +561,9 @@ public partial class MainWindowController {
         return dialog;
     }
 
-    bool ShowLeftoverDialog(LeftoverScanResult scanResult) {
+    bool ShowLeftoverDialog(LeftoverScanResult scanResult, bool unverified) {
         Action refresh;
-        var dialog = BuildLeftoverDialog(scanResult, out refresh);
+        var dialog = BuildLeftoverDialog(scanResult, out refresh, unverified);
         return dialog.ShowDialog() == true;
     }
 
@@ -725,7 +728,7 @@ public partial class MainWindowController {
             TextTrimming = TextTrimming.CharacterEllipsis
         });
         titles.Children.Add(new TextBlock {
-            Text = "请在弹出的卸载程序里完成操作，卸载完成后会自动扫描残留",
+            Text = "请在卸载程序中完成操作。检测到卸载完成后会自动检查残留。",
             FontSize = 11.5, Foreground = Color("#6E6E73"), Margin = new Thickness(0, 2, 0, 0),
             TextWrapping = TextWrapping.Wrap
         });
@@ -760,9 +763,20 @@ public partial class MainWindowController {
         body.Children.Add(statusBox);
 
         var foot = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
+        var scanBtn = new Button {
+            Name = "WaitScanNowBtn",
+            Content = "已卸载，检查残留",
+            ToolTip = "确认软件已卸载后点击。只扫描文件、快捷方式和注册表，不会自动删除。",
+            Style = (Style)Window.Resources["PrimaryBtn"],
+            Height = 32,
+            Padding = new Thickness(14, 0, 14, 0),
+            Margin = new Thickness(8, 0, 0, 0)
+        };
+        DockPanel.SetDock(scanBtn, Dock.Right);
+        foot.Children.Add(scanBtn);
         var stopBtn = new Button {
             Name = "ManualStopWaitBtn",
-            Content = "手动结束等待",
+            Content = "停止等待",
             Style = (Style)Window.Resources["MiniBtn"],
             Height = 32,
             Padding = new Thickness(15, 0, 15, 0),
@@ -771,7 +785,7 @@ public partial class MainWindowController {
         DockPanel.SetDock(stopBtn, Dock.Right);
         foot.Children.Add(stopBtn);
         foot.Children.Add(new TextBlock {
-            Text = "未卸载完成前会一直等待；如果取消了卸载，可手动关闭此窗口。",
+            Text = "若已卸载但仍在等待，可手动检查残留。",
             FontSize = 11.5,
             Foreground = Color("#86868B"),
             VerticalAlignment = VerticalAlignment.Center,
@@ -791,6 +805,16 @@ public partial class MainWindowController {
         bool manualConfirmed = false;
         bool inPrompt = false;
         Window activePrompt = null;
+
+        Action<ManualCloseUninstallAction> finishWait = action => {
+            if (state.AutoCompleted || manualConfirmed || action == ManualCloseUninstallAction.ContinueWaiting) return;
+            state.ManualAction = action;
+            manualConfirmed = true;
+            dialog.Close();
+        };
+        scanBtn.Click += (s, e) => {
+            if (!inPrompt) finishWait(ManualCloseUninstallAction.ScanNow);
+        };
 
         Action requestManualClose = () => {
             if (state.AutoCompleted || manualConfirmed || inPrompt) return;
@@ -815,12 +839,7 @@ public partial class MainWindowController {
                     if (dialog.IsLoaded) dialog.Close();
                     return;
                 }
-                if (action != ManualCloseUninstallAction.ContinueWaiting) {
-                    state.ManualAction = action;
-                    manualConfirmed = true;
-                    timer.Stop();
-                    if (dialog.IsLoaded) dialog.Close();
-                }
+                finishWait(action);
             } finally {
                 inPrompt = false;
             }
