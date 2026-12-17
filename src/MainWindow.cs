@@ -258,6 +258,8 @@ public partial class MainWindowController {
             }
         };
         rows.MouseDoubleClick += (s, e) => {
+            for(var p=e.OriginalSource as DependencyObject;p!=null && p!=rows;p=VisualTreeHelper.GetParent(p))
+                if(p is ButtonBase)return;
             var row = ItemsControl.ContainerFromElement(rows, e.OriginalSource as DependencyObject) as ListBoxItem;
             if (row != null) {
                 var item = row.DataContext as Entry;
@@ -656,7 +658,7 @@ public partial class MainWindowController {
                 case "selectManual": case "selectOptional": case "selectAll": ToggleBulkSelection(x,(string)b.Tag); break;
                 case "uninstall": StartRemoval(x); break;
                 case "review": Inspect(x); break;
-                case "details": ShowListDialog(x.Name, x.Caption, x.Rule.Files.Select(f => f.Info), false); break;
+                case "details": ShowListDialog(x.Name, x.Caption, x.Rule.Files.Select(f => new SheetLine(f.Info, f.Path)), false); break;
             }
         } catch (Exception ex) {
             ShowInfoDialog("提示", ex.Message);
@@ -664,13 +666,37 @@ public partial class MainWindowController {
     }
 
     void Locate(Entry x) {
-        if (!File.Exists(x.Path) && !Directory.Exists(x.Path)) {
-            ShowInfoDialog("路径不存在", "该位置已发生变化，请重新扫描。");
+        if (x.FolderChoices != null) {
+            var paths = x.FolderChoices.Where(item => item.CanLocate)
+                .Select(item => item.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (paths.Count == 1) OpenFolder(paths[0]);
+            else ShowListDialog(x.Name, "点击右侧文件夹图标，在资源管理器中打开对应位置。",
+                paths.Select(path => new SheetLine(path, path)), false);
             return;
         }
-        if(page>=6)scan.Index.Visit(x);
-        Process.Start(IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
-            (x.IsFile ? "/select," : "") + "\"" + x.Path + "\"");
+        OpenFolder(x.Path, x);
+    }
+
+    void OpenFolder(string path, Entry entry = null) {
+        try {
+            bool folder = Directory.Exists(path);
+            if (!folder && !File.Exists(path)) {
+                ShowInfoDialog("无法打开文件夹", "该位置已不存在或无法访问，请重新扫描。");
+                return;
+            }
+            Process.Start(IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+                (folder ? "" : "/select,") + "\"" + path + "\"");
+            if (page >= 6 && entry != null) scan.Index.Visit(entry);
+        } catch (Exception ex) {
+            ShowInfoDialog("无法打开文件夹", ex.Message);
+        }
+    }
+
+    void SheetAction(object sender, RoutedEventArgs e) {
+        var button = e.OriginalSource as Button;
+        if (button == null || (string)button.Tag != "locate") return;
+        e.Handled = true;
+        OpenFolder(button.CommandParameter as string);
     }
 
     async void ExportCurrent() {
@@ -700,11 +726,30 @@ public partial class MainWindowController {
 
     class SheetLineConverter : System.Windows.Data.IValueConverter {
         public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) {
-            return SheetRow.Parse(value as string);
+            if (!(value is SheetLine)) return null;
+            var line = (SheetLine)value;
+            var row = SheetRow.Parse(line.Text);
+            row.Path = line.Path;
+            return row;
         }
         public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) {
             throw new NotSupportedException();
         }
+    }
+
+    void AppendFolderButton(FrameworkElementFactory grid, int column) {
+        var col = new FrameworkElementFactory(typeof(ColumnDefinition));
+        col.SetValue(ColumnDefinition.WidthProperty, GridLength.Auto);
+        grid.AppendChild(col);
+        var button = new FrameworkElementFactory(typeof(Button));
+        button.SetValue(FrameworkElement.StyleProperty, Window.Resources["FolderBtn"]);
+        button.SetValue(FrameworkElement.MarginProperty, new Thickness(8, 0, 0, 0));
+        button.SetValue(Grid.ColumnProperty, column);
+        button.SetBinding(Button.CommandParameterProperty, new System.Windows.Data.Binding("Path"));
+        button.SetBinding(UIElement.VisibilityProperty, new System.Windows.Data.Binding("CanLocate") {
+            Converter = (System.Windows.Data.IValueConverter)Window.Resources["vis"]
+        });
+        grid.AppendChild(button);
     }
 
     DataTemplate BuildSheetRowTemplate() {
@@ -762,6 +807,7 @@ public partial class MainWindowController {
         sizeTxt.SetBinding(UIElement.VisibilityProperty, new System.Windows.Data.Binding("HasSize") { Converter = visConv });
         sizeTxt.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Size"));
         grid.AppendChild(sizeTxt);
+        AppendFolderButton(grid, 3);
 
         border.AppendChild(grid);
         var dt = new DataTemplate { VisualTree = border };
@@ -769,6 +815,8 @@ public partial class MainWindowController {
     }
 
     class SheetRow {
+        public string Path { get; set; }
+        public bool CanLocate { get { return Entry.IsLocalPath(Path); } }
         public string Badge { get; set; }
         public string BadgeBg { get; set; }
         public string BadgeInk { get; set; }
@@ -933,7 +981,7 @@ public partial class MainWindowController {
         d.Content = outer;
     }
 
-    bool ShowListDialog(string title, string note, IEnumerable<string> lines, bool confirm, string confirmLabel = "确认永久删除") {
+    bool ShowListDialog(string title, string note, IEnumerable<SheetLine> lines, bool confirm, string confirmLabel = "确认永久删除") {
         var d = CreateSheet(title, Math.Min(820, Window.ActualWidth - 48), Math.Min(560, Window.ActualHeight - 32), true);
         d.MinWidth = 520; d.MinHeight = 320;
 
@@ -994,6 +1042,7 @@ public partial class MainWindowController {
             Background = Brushes.Transparent,
             HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
+        lb.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(SheetAction));
         ScrollViewer.SetHorizontalScrollBarVisibility(lb, ScrollBarVisibility.Disabled);
         VirtualizingStackPanel.SetVirtualizationMode(lb, VirtualizationMode.Recycling);
         box.Child = lb;
@@ -1025,9 +1074,10 @@ public partial class MainWindowController {
     sealed class FailureRow {
         public string Reason { get; set; }
         public string Path { get; set; }
+        public bool CanLocate { get { return Entry.IsLocalPath(Path); } }
     }
 
-    static DataTemplate BuildFailureRowTemplate() {
+    DataTemplate BuildFailureRowTemplate() {
         var rowGrid = new FrameworkElementFactory(typeof(Grid));
         rowGrid.SetValue(FrameworkElement.MarginProperty, new Thickness(6, 5, 6, 5));
         var c0 = new FrameworkElementFactory(typeof(ColumnDefinition)); c0.SetValue(ColumnDefinition.WidthProperty, GridLength.Auto);
@@ -1061,11 +1111,12 @@ public partial class MainWindowController {
         pathTxt.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Path"));
         pathTxt.SetBinding(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding("Path"));
         rowGrid.AppendChild(pathTxt);
+        AppendFolderButton(rowGrid, 2);
 
         return new DataTemplate { VisualTree = rowGrid };
     }
 
-    void ShowReportDialog(Window d,CleanResult res,List<string> related) {
+    void ShowReportDialog(Window d,CleanResult res,List<SheetLine> related) {
         d.Title="清理完成";
         d.Width = 560;
         var root = new StackPanel { Margin = new Thickness(22, 18, 22, 20) };
@@ -1123,6 +1174,7 @@ public partial class MainWindowController {
                 FocusVisualStyle=null,
                 ItemsSource=lastFailures.Select(p=>new FailureRow{Reason=p.Value,Path=p.Key}).ToList()
             };
+            details.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(SheetAction));
             ScrollViewer.SetHorizontalScrollBarVisibility(details,ScrollBarVisibility.Disabled);
             ScrollViewer.SetVerticalScrollBarVisibility(details,ScrollBarVisibility.Auto);
             detailsWrap.Child = details;
@@ -1191,17 +1243,17 @@ public partial class MainWindowController {
         var extra=explicitPaths.Where(x=>x.ManualMarked).SelectMany(x=>scan.ManualList(x).Select(f=>new{Row=x,File=f})).ToList();
         if(picked.Any(x=>x.Rule.Individual)){
             if(!ShowListDialog("核对所选文件","你正在手动删除文件，可能包括个人数据和软件资源。请核对文件用途和路径。",
-                picked.Select(x=>x.Display+"    "+x.Path),true,"已核对，继续"))return;
+                picked.Select(x=>new SheetLine(x.Display+"    "+x.Path,x.Path)),true,"已核对，继续"))return;
         }
         if(extra.Count>0){
             string warning="你勾选了 "+explicitPaths.Count+" 个需确认的位置，共 "+extra.Count+" 个文件（"+Entry.Format(extra.Sum(i=>i.File.Size))+"）。"+
                 "这些文件可能包含个人数据或软件资源。删除可能造成数据丢失或应用损坏。请先关闭相关软件，核对清单后再继续。";
-            if(!ShowListDialog("核对手动选择的路径",warning,explicitPaths.Select(x=>x.OwnerLabel+"    "+x.Path+"    "+x.PathSize+"    "+x.Note),true,"已了解风险，核对文件"))return;
+            if(!ShowListDialog("核对手动选择的路径",warning,explicitPaths.Select(x=>new SheetLine(x.OwnerLabel+"    "+x.Path+"    "+x.PathSize+"    "+x.Note,x.Path)),true,"已了解风险，核对文件"))return;
         }
 
-        var list = picked.SelectMany(x => new[] { "▶ " + x.Name + "    (" + x.Display + ")    " + x.Caption }
-            .Concat(x.Rule.Files.Select(f => "    " + f.Info)));
-        list=extra.Select(i=>"需确认    "+i.File.DisplaySize+"    "+i.File.Full).Concat(list);
+        var list = picked.SelectMany(x => new[] { new SheetLine("▶ " + x.Name + "    (" + x.Display + ")    " + x.Caption) }
+            .Concat(x.Rule.Files.Select(f => new SheetLine("    " + f.Info, f.Path))));
+        list=extra.Select(i=>SheetLine.File(i.File,"需确认")).Concat(list);
         string msg = "共选中 " + (locationCount>0?locationCount:picked.Count) + " 项，" + (picked.Sum(x => x.Rule.Files.Count)+extra.Count).ToString("N0") +
             " 个文件，所选逻辑大小 " + Entry.Format(picked.Sum(x => x.Size)+extra.Sum(i=>i.File.Size)) +
             "。\n文件将永久删除，请确认已关闭相关应用并核对以下清单：";

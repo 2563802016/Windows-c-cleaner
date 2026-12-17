@@ -6,6 +6,16 @@ using System.Linq;
 using System.Windows.Media;
 
 namespace CleanC {
+// Keep the exact path separate from formatted text, including names with repeated spaces.
+public struct SheetLine {
+    public readonly string Text, Path;
+    public SheetLine(string text, string path = null) { Text = text; Path = path; }
+    public static SheetLine File(IndexedFile file, string label = null) {
+        string path = file.Full;
+        return new SheetLine((label == null ? "" : label + "    ") + file.DisplaySize + "    " + path, path);
+    }
+}
+
 public class Entry : INotifyPropertyChanged {
     public event PropertyChangedEventHandler PropertyChanged;
     void Notify(string prop) {
@@ -199,7 +209,11 @@ public class Entry : INotifyPropertyChanged {
     public string Display { get { if(NotRead)return "未读";if(MoreFor!=null)return "";if(SearchDirectory||(IsBranch && Size<0))return "—";return External ? (Size<0?"未登记":"约 "+Format(Size)) : Size < 0 ? "受保护" : Format(Size); } }
     public bool CanClean { get { return Rule != null && !IsProtected; } }
     public bool HasFolder { get { return Folder && !NotRead; } }
-    public bool CanLocate { get { return !Group && Type != "商店应用" && !string.IsNullOrEmpty(Path); } }
+    internal List<Entry> FolderChoices { get { return Compact && IsBranch ? Children : Group && !IsLocation ? Sources : null; } }
+    public bool CanLocate { get { return FolderChoices != null ? FolderChoices.Any(x=>x.CanLocate) : Type!="商店应用" && IsLocalPath(Path); } }
+    internal static bool IsLocalPath(string path) {
+        return path!=null && path.Length>=3 && char.IsLetter(path[0]) && path[1]==':' && path[2]=='\\';
+    }
     public bool HasSettings { get { return Installed; } }
     public bool Locked { get { return !IsBranch && !Selectable && !CanManual; } }
     public bool IsFile { get { return FileId>=0||(!Folder && !CanClean && !Installed && !IsProtected); } }

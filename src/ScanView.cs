@@ -38,7 +38,7 @@ public sealed class IndexedFile {
 
 public partial class Scanner {
     public readonly List<IndexedFile> Files=new List<IndexedFile>();
-    public readonly List<string> Unread=new List<string>();
+    public readonly List<SheetLine> Unread=new List<SheetLine>();
     public readonly List<Entry> Review=new List<Entry>();
     public readonly Dictionary<string,long> SystemDirs=new Dictionary<string,long>(CI);
     internal readonly HashSet<string> Unavailable=new HashSet<string>(CI);

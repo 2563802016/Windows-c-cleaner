@@ -192,7 +192,7 @@ public partial class MainWindowController {
         UpdateTreeButton();
     }
     void KeyOnTree(object sender,KeyEventArgs e){
-        if(!useTree)return;
+        if(!useTree || e.OriginalSource is Button)return;
         var item=rows.SelectedItem as Entry;
         if(item==null || !item.IsBranch)return;
         if(e.Key==Key.Enter || e.Key==Key.Left || e.Key==Key.Right){

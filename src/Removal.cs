@@ -12,10 +12,11 @@ public partial class MainWindowController {
         var info=x.Record;
         var roots=scan.ProductRoots(x).Where(path=>path.StartsWith(Scanner.Root,StringComparison.OrdinalIgnoreCase)).ToArray();
         var before=scan.ProductCaches(x);
-        var lines=new List<string>{x.StoreReady?"商店包  "+x.PackageId:"卸载程序  "+info.FileName+" "+info.Arguments};
-        lines.Add("安装位置  "+x.Path);
-        lines.Add("将复查以下 C 盘位置中已索引的文件");
-        lines.AddRange(roots);lines.AddRange(before.Select(y=>y.Display+"   "+y.Path));
+        var lines=new List<SheetLine>{x.StoreReady?new SheetLine("商店包  "+x.PackageId):new SheetLine("卸载程序  "+info.FileName+" "+info.Arguments,info.FileName)};
+        lines.Add(new SheetLine("安装位置  "+x.Path,x.Path));
+        lines.Add(new SheetLine("将复查以下 C 盘位置中已索引的文件"));
+        lines.AddRange(roots.Select(p=>new SheetLine(p,p)));
+        lines.AddRange(before.Select(y=>new SheetLine(y.Display+"   "+y.Path,y.Path)));
         string note=(x.StoreReady?"将移除当前用户的应用和本地应用数据。":"请在原厂向导中完成卸载。向导可能删除软件数据。")+
             "请先保存工作并备份重要资料。结束后自动复查已知缓存，不自动删除残留。";
         if(!ShowListDialog("卸载 "+x.Name,note,lines,true,x.StoreReady?"确认卸载":"打开原厂卸载程序"))return;
@@ -74,7 +75,7 @@ public partial class MainWindowController {
         programMode=2;Navigate(1,Scanner.Root);
         string note=reviewStatus+"\n关联缓存及日志 "+caches.Count+" 处，共 "+Entry.Format(caches.Sum(x=>x.Size))+
             "。其中符合清理规则 "+Entry.Format(safe.Sum(x=>x.Size))+"。其他关联目录仅供核对。新增文件可通过「重新扫描」发现。";
-        var report=caches.Select(x=>"缓存    "+x.Display+"    "+x.Path).Concat(related.Select(x=>"目录    "+x.Display+"    "+x.Path))
+        var report=caches.Select(x=>new SheetLine("缓存    "+x.Display+"    "+x.Path,x.Path)).Concat(related.Select(x=>new SheetLine("目录    "+x.Display+"    "+x.Path,x.Path)))
             .Concat(RegistrationHints(app));
         if(ShowListDialog("卸载复查 · "+app.Name,note,report,present==false && removalExit==0 && safe.Count>0,"选择缓存"))
             SelectRemaining(safe);

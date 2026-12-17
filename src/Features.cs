@@ -178,47 +178,47 @@ public partial class MainWindowController {
         }
         return scan.Pages[1];
     }
-    IEnumerable<string> RegistrationHints(Entry x){
-        return scan.Related(x).Hints.Select(h=>"同名软件设置（只读，可能共享）    "+h);
+    IEnumerable<SheetLine> RegistrationHints(Entry x){
+        return scan.Related(x).Hints.Select(h=>new SheetLine("同名软件设置（只读，可能共享）    "+h));
     }
     void Inspect(Entry x){
         if(x.ManualPath){
             if(ShowListDialog("待确认文件",x.Name+"  ·  "+x.Type+"  ·  "+x.SelectableCount+" 个文件  ·  "+x.PathSize,
-                scan.ManualList(x).Select(f=>"需确认    "+Entry.Format(f.Size)+"    "+f.Full),true,"选文件"))ManualDelete(x);
+                scan.ManualList(x).Select(f=>SheetLine.File(f,"需确认")),true,"选文件"))ManualDelete(x);
             return;
         }
         if(x.IsLocation){
             var filesForCleanup=x.Evidence.OrderByDescending(f=>f.Size);
             if(x.CacheMatch){
                 ShowListDialog(x.Name+" · 缓存明细",x.CategoryLabel+"\n"+x.Note+"\n"+x.Evidence.Count.ToString("N0")+" 个文件  ·  "+x.Display+"  ·  仅根据文件名和所在文件夹判断",
-                    filesForCleanup.Select(f=>"只读    "+Entry.Format(f.Size)+"    "+f.Full),false);
+                    filesForCleanup.Select(f=>SheetLine.File(f,"只读")),false);
                 return;
             }
             if(ShowListDialog("文件明细",x.Name+"  ·  "+x.Type+"  ·  "+x.SelectableCount+" 个可清理文件  ·  "+x.PathSize,
-                filesForCleanup.Select(f=>"可清理    "+Entry.Format(f.Size)+"    "+f.Full),true,"核对可清理文件"))SelectRemaining(x.Parts);
+                filesForCleanup.Select(f=>SheetLine.File(f,"可清理")),true,"核对可清理文件"))SelectRemaining(x.Parts);
             return;
         }
         var rows=x.Group?x.Sources:x.AuditOnly?new List<Entry>{x}:scan.ReviewFor(x).ToList();
         var dirs=rows.Where(d=>d.Evidence==null).Select(d=>d.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var exact=rows.Where(d=>d.Evidence!=null).SelectMany(d=>d.Evidence).ToList();
         var safe=scan.Pages[0].Where(y=>y.CanClean && dirs.Any(p=>Scanner.Under(y.Path,p))).ToList();
-        var header=new List<string>();
+        var header=new List<SheetLine>();
         if(!x.Group)header.AddRange(RegistrationHints(x));
-        if(x.Record!=null)header.Add("卸载登记    "+x.Record.KeyPath);
-        header.AddRange(rows.Select(d=>d.Display+"    "+d.Type+"    "+d.Path+(d.Evidence==null?"":"    仅匹配文件")));
-        header.AddRange(rows.Select(d=>d.Note).Distinct());
+        if(x.Record!=null)header.Add(new SheetLine("卸载登记    "+x.Record.KeyPath));
+        header.AddRange(rows.Select(d=>new SheetLine(d.Display+"    "+d.Type+"    "+d.Path+(d.Evidence==null?"":"    仅匹配文件"),d.Path)));
+        header.AddRange(rows.Select(d=>d.Note).Distinct().Select(noteText=>new SheetLine(noteText)));
         if(x.Group)safe=x.Parts;
-        header.AddRange(safe.Select(y=>"可选缓存    "+y.Display+"    "+y.Path));
+        header.AddRange(safe.Select(y=>new SheetLine("可选缓存    "+y.Display+"    "+y.Path,y.Path)));
         var eligible=new HashSet<string>(safe.SelectMany(y=>y.Rule.Files).Select(f=>f.Path),StringComparer.OrdinalIgnoreCase);
         if(x.Group && x.IsProtected && !dirs.Any(p=>scan.Dirs.ContainsKey(p))){
-            ShowListDialog(x.Name,x.Note,x.Sources.Select(d=>d.Display+"    "+d.Path),false);return;
+            ShowListDialog(x.Name,x.Note,x.Sources.Select(d=>new SheetLine(d.Display+"    "+d.Path,d.Path)),false);return;
         }
         var files=scan.InspectFiles(dirs).Concat(exact).OrderByDescending(f=>f.Size).ToList();
         string note=x.Name+"    ·    "+files.Count.ToString("N0")+" 个文件    ·    "+Entry.Format(files.Sum(f=>f.Size))+
             "\n按安装位置和同名目录匹配，可能含其他程序或个人数据。只允许进一步核对符合清理规则的缓存。";
         if(x.Group)note=x.Name+"    ·    总占用 "+x.Display+"    ·    可清理 "+Entry.Format(safe.Sum(y=>y.Size))+"。其余内容保留。";
         if(x.CanManual)note=x.Name+"    ·    "+files.Count+" 个文件    ·    可手动选择 "+x.ManualCount+" 个。请在该项的「手动删除」中单独勾选。";
-        if(ShowListDialog(x.Group?"文件明细":"关联文件与残留",note,header.Concat(files.Select(f=>(eligible.Contains(f.Full)?"可清理    ":scan.Permits(x,f)?"手动选择    ":"保留    ")+Entry.Format(f.Size)+"    "+f.Full)),safe.Count>0,"核对可清理文件"))
+        if(ShowListDialog(x.Group?"文件明细":"关联文件与残留",note,header.Concat(files.Select(f=>SheetLine.File(f,eligible.Contains(f.Full)?"可清理":scan.Permits(x,f)?"手动选择":"保留"))),safe.Count>0,"核对可清理文件"))
             SelectRemaining(safe);
     }
     void SelectRemaining(List<Entry> groups){

@@ -67,6 +67,7 @@ public partial class MainWindowController {
             ItemContainerStyle=(Style)Window.Resources["CleanListItem"],
             FocusVisualStyle=null,BorderThickness=new Thickness(0),Background=Brushes.Transparent
         };
+        list.AddHandler(Button.ClickEvent,new RoutedEventHandler(SheetAction));
         ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
         VirtualizingStackPanel.SetVirtualizationMode(list,VirtualizationMode.Recycling);
         listBoxWrap.Child=list;
@@ -109,7 +110,7 @@ public partial class MainWindowController {
             if(picked==null || picked.Count==0)return;
             string msg="即将永久删除 "+picked.Count.ToString("N0")+" 个文件，共 "+Entry.Format(picked.Sum(f=>f.Size))+
                 "。此操作不能撤销，可能损坏软件或丢失个人数据。请确认下方路径并自行承担风险。";
-            if(!ShowListDialog("手动删除 · 最后确认",msg,picked.Select(f=>f.DisplaySize+"    "+f.Full),true,"我已了解风险，永久删除"))return;
+            if(!ShowListDialog("手动删除 · 最后确认",msg,picked.Select(f=>SheetLine.File(f)),true,"我已了解风险，永久删除"))return;
             await DeleteConfirmed(picked.Select(f=>new DeleteItem{Row=row,File=f}));
         }catch(Exception ex){ShowInfoDialog("手动删除未完成",ex.Message);}
     }

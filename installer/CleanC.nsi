@@ -21,11 +21,11 @@ OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\CleanC"
 SetCompressor /SOLID lzma
 CRCCheck force
-BrandingText "CleanC   /   1.0.1"
-VIProductVersion "1.0.1.0"
+BrandingText "CleanC   /   1.0.2"
+VIProductVersion "1.0.2.0"
 VIAddVersionKey "ProductName" "${TITLE}"
 VIAddVersionKey "FileDescription" "CleanC 安装程序"
-VIAddVersionKey "FileVersion" "1.0.1"
+VIAddVersionKey "FileVersion" "1.0.2"
 VIAddVersionKey "LegalCopyright" "CleanC · MIT License"
 !define MUI_ICON "..\src\CleanC.ico"
 !define MUI_UNICON "..\src\CleanC.ico"
@@ -209,7 +209,7 @@ Section "CleanC"
   WriteUninstaller "$INSTDIR\Uninstall-CleanC.exe"
   IfErrors failed
   WriteRegStr HKCU "${ARP}" "DisplayName" "${TITLE}"
-  WriteRegStr HKCU "${ARP}" "DisplayVersion" "1.0.1"
+  WriteRegStr HKCU "${ARP}" "DisplayVersion" "1.0.2"
   WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\CleanC.exe"
   WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall-CleanC.exe"'

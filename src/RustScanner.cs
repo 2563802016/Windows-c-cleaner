@@ -193,7 +193,7 @@ public partial class Scanner : IDisposable {
                             case 4:{
                                 string path=ReadText(r),reason=ReadText(r);
                                 missed.Add(path);
-                                Unread.Add(path+"    "+reason);
+                                Unread.Add(new SheetLine(path+"    "+reason,path));
                                 if(reason=="链接或离线文件")Links++;else{Skipped++;Issue(path,-1,reason);}
                                 break;
                             }

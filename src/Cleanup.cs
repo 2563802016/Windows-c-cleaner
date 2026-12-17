@@ -165,7 +165,7 @@ public partial class MainWindowController {
         B("Clean").IsEnabled=false;
         var result=new CleanResult();
         var removed=new List<IndexedFile>();
-        var related=new List<string>();
+        var related=new List<SheetLine>();
         var watch=Stopwatch.StartNew();
         lastFailures.Clear();
         try{
@@ -191,7 +191,7 @@ public partial class MainWindowController {
                     }
                     foreach(var file in scan.Index.FilesIn(group.Key)){
                         if(file.Level>0&&!file.SystemArea&&!selected.Contains(file.Id))
-                            related.Add(file.DisplaySize+"    "+file.Full);
+                            related.Add(SheetLine.File(file));
                     }
                     progress.Completed++;
                 }
